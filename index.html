@@ -1,0 +1,1931 @@
+<!DOCTYPE html>
+<!--
+================================================================================
+  THE UNKNOWN — single-file mystery countdown
+  Save as: index.html   (HTML + CSS + vanilla JS, no dependencies)
+
+  SECURITY — PLEASE READ
+  ----------------------
+  This is a static file. Anything inside it (including any "passcode" check)
+  can be read or bypassed by anyone with browser dev tools.
+
+    * The admin panel at #admin is NOT secure. The optional passcode is only a
+      convenience lock that stops casual tapping. It is not authentication.
+    * Admin changes are saved in localStorage: ONLY in the browser and on the
+      device where you made them. Visitors do NOT see your edits.
+    * Do not put anything secret in this file or in the admin panel. Text in
+      locked clues is hidden in the page, but if you bake it into this file
+      (see BAKED_CONFIG below) it can be found via "view source".
+    * For real owner-only login and edits that every visitor sees, you need a
+      server-side backend (for example Supabase) with proper authentication.
+
+  HOW TO PUBLISH YOUR EDITS TO ALL VISITORS (no backend)
+  ------------------------------------------------------
+  1. Make changes in #admin and press Save.
+  2. Admin > System > Export settings, then copy the JSON.
+  3. Replace `const BAKED_CONFIG = null;` below with `const BAKED_CONFIG = <json>;`
+  4. Re-deploy the file. Everyone now sees those defaults.
+================================================================================
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>THE UNKNOWN</title>
+<meta name="description" content="Something is coming.">
+<meta name="theme-color" content="#050505" id="metaTheme">
+<meta name="robots" content="index,follow">
+<style>
+/* ==========================================================================
+   1. TOKENS & RESET
+   ========================================================================== */
+:root{
+  --bg:#050505;
+  --accent:#b3122d;            /* deep crimson (editable in admin) */
+  --accent-rgb:179,18,45;
+  --text:#f1f1f2;
+  --soft:#b9b9be;
+  --muted:#7d7d84;
+  --line:rgba(255,255,255,.09);
+  --panel:rgba(255,255,255,.025);
+  --sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  --ease:cubic-bezier(.2,.7,.2,1);
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%;overflow-x:clip}
+body{
+  background:var(--bg);color:var(--text);font-family:var(--sans);line-height:1.55;
+  min-height:100vh;min-height:100svh;overflow-x:hidden;-webkit-font-smoothing:antialiased;
+  -webkit-tap-highlight-color:transparent;
+}
+a{color:inherit}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+::selection{background:rgba(var(--accent-rgb),.5)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.muted{color:var(--muted)}
+.center{text-align:center}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* ==========================================================================
+   2. ATMOSPHERE (background layers)
+   ========================================================================== */
+.bg{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none}
+.light{
+  position:absolute;width:75vmax;height:75vmax;border-radius:50%;
+  background:radial-gradient(circle,rgba(var(--accent-rgb),.20) 0%,rgba(var(--accent-rgb),.06) 35%,transparent 62%);
+  will-change:transform;
+}
+.l1{top:-42vmax;left:-26vmax;animation:drift1 46s ease-in-out infinite alternate}
+.l2{bottom:-50vmax;right:-34vmax;opacity:.55;animation:drift2 62s ease-in-out infinite alternate}
+@keyframes drift1{from{transform:translate3d(0,0,0)}to{transform:translate3d(22vmax,14vmax,0)}}
+@keyframes drift2{from{transform:translate3d(0,0,0)}to{transform:translate3d(-20vmax,-12vmax,0)}}
+.grain{
+  position:absolute;inset:0;opacity:.07;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%25' height='100%25' filter='url(%23n)' opacity='.6'/></svg>");
+}
+.vignette{position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 45%,rgba(0,0,0,.65) 100%)}
+
+/* ==========================================================================
+   3. LOADER
+   ========================================================================== */
+#loader{
+  position:fixed;inset:0;z-index:200;background:var(--bg);display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:22px;transition:opacity 1s var(--ease),visibility 1s;
+}
+#loader.hide{opacity:0;visibility:hidden}
+#loader .l-text{font:600 .8rem/1 var(--mono);letter-spacing:.5em;padding-left:.5em;color:var(--soft);animation:fadeSlow 2.2s ease-in-out infinite alternate}
+#loader .l-bar{width:120px;height:1px;background:var(--line);position:relative;overflow:hidden}
+#loader .l-bar::after{content:"";position:absolute;inset:0;background:var(--accent);transform:translateX(-100%);animation:load 1.3s var(--ease) forwards}
+@keyframes load{to{transform:translateX(0)}}
+@keyframes fadeSlow{from{opacity:.35}to{opacity:1}}
+
+/* ==========================================================================
+   4. HEADER / NAV
+   ========================================================================== */
+.top{
+  position:fixed;top:0;left:0;right:0;z-index:60;display:flex;align-items:center;justify-content:space-between;
+  padding:calc(env(safe-area-inset-top) + 10px) 14px 10px 20px;
+}
+.top::before{ /* blur lives on a pseudo-element so the mobile nav overlay can be position:fixed */
+  content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(to bottom,rgba(0,0,0,.78),rgba(0,0,0,0));
+  -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);
+  -webkit-mask-image:linear-gradient(to bottom,#000 60%,transparent);mask-image:linear-gradient(to bottom,#000 60%,transparent);
+}
+.logo{position:relative;z-index:3;display:inline-flex;align-items:center;gap:10px;text-decoration:none;font:600 .78rem/1 var(--mono);letter-spacing:.34em;min-height:44px}
+.logo-mark{width:8px;height:8px;background:var(--accent);display:inline-block}
+.nav{display:flex;gap:6px;position:absolute;left:50%;transform:translateX(-50%)}
+.nav a{
+  text-decoration:none;font:500 .7rem/1 var(--mono);letter-spacing:.22em;text-transform:uppercase;color:var(--soft);
+  padding:15px 14px;position:relative;transition:color .4s;
+}
+.nav a::after{content:"";position:absolute;left:14px;right:14px;bottom:9px;height:1px;background:var(--accent);transform:scaleX(0);transform-origin:left;transition:transform .5s var(--ease)}
+.nav a:hover{color:#fff}.nav a:hover::after{transform:scaleX(1)}
+.tools{position:relative;z-index:3;display:flex;align-items:center;gap:2px}
+.icon-btn{
+  width:44px;height:44px;display:inline-flex;align-items:center;justify-content:center;color:var(--soft);
+  border-radius:50%;transition:color .3s,background .3s;text-decoration:none;
+}
+.icon-btn:hover{color:#fff;background:rgba(255,255,255,.05)}
+.icon-btn:disabled{opacity:.3;cursor:not-allowed}
+.icon-btn:disabled:hover{background:none;color:var(--soft)}
+.icon-btn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+#soundBtn .wave{opacity:0;transition:opacity .3s}
+#soundBtn[aria-pressed="true"]{color:var(--accent)}
+#soundBtn[aria-pressed="true"] .wave{opacity:1}
+#soundBtn[aria-pressed="true"] .slash{opacity:0}
+.menu-btn{display:none}
+.menu-btn .bar1,.menu-btn .bar2{transition:transform .4s var(--ease)}
+body.menu-open .menu-btn .bar1{transform:translateY(3px) rotate(45deg)}
+body.menu-open .menu-btn .bar2{transform:translateY(-3px) rotate(-45deg)}
+.menu-btn svg{overflow:visible}
+.menu-btn .bar1,.menu-btn .bar2{transform-origin:center;transform-box:fill-box}
+
+@media (max-width:760px){
+  .menu-btn{display:inline-flex}
+  .nav{
+    position:fixed;inset:0;transform:none;z-index:2;background:rgba(5,5,5,.97);flex-direction:column;
+    align-items:center;justify-content:center;gap:10px;opacity:0;visibility:hidden;transition:opacity .5s var(--ease),visibility .5s;
+  }
+  body.menu-open .nav{opacity:1;visibility:visible}
+  .nav a{font-size:.95rem;padding:16px 24px;letter-spacing:.3em}
+  .nav a::after{display:none}
+}
+
+/* ==========================================================================
+   5. LAYOUT, TYPE, ENTRANCE ANIMATIONS
+   ========================================================================== */
+#site,#maint,#admin,#lockGate{position:relative;z-index:2}
+.eyebrow{font:500 .72rem/1.4 var(--mono);letter-spacing:.34em;text-transform:uppercase;color:var(--soft);display:inline-flex;align-items:center;gap:12px}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--accent);flex:none;animation:pulse 2.6s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:.35;box-shadow:0 0 0 0 rgba(var(--accent-rgb),.5)}50%{opacity:1;box-shadow:0 0 0 8px rgba(var(--accent-rgb),0)}}
+
+.fi{opacity:0;transform:translateY(14px)}
+body.ready .fi{animation:fi 1.5s var(--ease) forwards;animation-delay:calc(var(--d,0) * 1s)}
+@keyframes fi{to{opacity:1;transform:none}}
+.rv{opacity:0;transform:translateY(20px);transition:opacity 1.2s var(--ease),transform 1.2s var(--ease);transition-delay:calc(var(--i,0) * 90ms)}
+.rv.in{opacity:1;transform:none}
+
+.hero{
+  min-height:100vh;min-height:100svh;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  text-align:center;padding:100px 20px 90px;position:relative;
+}
+.hero h1{
+  font-weight:300;font-size:clamp(2.5rem,11.5vw,6.8rem);letter-spacing:-.035em;line-height:1.02;
+  margin:30px 0 20px;max-width:14ch;text-wrap:balance;
+}
+.sub{color:var(--soft);font-size:clamp(1rem,3.8vw,1.25rem);font-weight:300;max-width:34ch;text-wrap:balance}
+.fragment{
+  margin-top:22px;min-height:1.5em;font:400 .78rem/1.5 var(--mono);letter-spacing:.18em;text-transform:uppercase;
+  color:var(--muted);transition:opacity .8s ease;
+}
+.fragment.out{opacity:0}
+
+/* Countdown */
+.cd{display:grid;grid-template-columns:repeat(4,1fr);gap:clamp(6px,2vw,16px);width:min(100%,640px);margin:44px auto 0}
+.cell{
+  border:1px solid var(--line);background:var(--panel);padding:clamp(14px,4vw,26px) 4px clamp(10px,3vw,18px);
+  position:relative;overflow:hidden;min-width:0;
+}
+.cell::before{content:"";position:absolute;left:0;top:0;height:1px;width:100%;background:linear-gradient(90deg,transparent,var(--accent),transparent);opacity:.7}
+.num{
+  display:block;font-size:clamp(1.8rem,9.4vw,4.4rem);font-weight:200;letter-spacing:-.02em;line-height:1;
+  font-variant-numeric:tabular-nums;font-feature-settings:"tnum";
+}
+.num.tick{animation:tick .5s var(--ease)}
+@keyframes tick{from{opacity:.25;transform:translateY(-8px)}to{opacity:1;transform:none}}
+.lab{display:block;margin-top:12px;font:500 .6rem/1 var(--mono);letter-spacing:.26em;text-transform:uppercase;color:var(--muted)}
+.date-line{margin-top:30px;font:500 .8rem/1.5 var(--mono);letter-spacing:.2em;text-transform:uppercase;color:var(--soft)}
+.remember{margin-top:10px;color:var(--muted);font-size:.95rem;font-style:italic;font-weight:300}
+.done-title{font-weight:300;font-size:clamp(1.7rem,7.2vw,3.6rem);letter-spacing:-.02em;line-height:1.15;margin:44px auto 0;max-width:20ch;text-wrap:balance}
+.done-title::after{content:"";display:block;width:56px;height:1px;background:var(--accent);margin:26px auto 0}
+.scroll-cue{position:absolute;bottom:26px;left:50%;width:1px;height:46px;background:linear-gradient(var(--accent),transparent);transform-origin:top;animation:cue 3.2s ease-in-out infinite}
+@keyframes cue{0%{transform:scaleY(0);opacity:0}40%{opacity:1}100%{transform:scaleY(1);opacity:0}}
+
+/* Sections */
+.sec{max-width:1060px;margin:0 auto;padding:clamp(70px,14vw,130px) 20px 0}
+.sec-head{margin-bottom:clamp(28px,6vw,48px)}
+.sec-head h2{font-weight:300;font-size:clamp(1.7rem,6vw,2.8rem);letter-spacing:-.025em;line-height:1.1;margin:16px 0 10px}
+.sec-head p.muted{max-width:46ch}
+
+/* Clue cards */
+.clue-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:14px}
+.clue{
+  text-align:left;min-height:176px;padding:20px;border:1px solid var(--line);background:var(--panel);position:relative;
+  display:flex;flex-direction:column;justify-content:space-between;gap:18px;overflow:hidden;
+  transition:border-color .5s,background .5s,transform .6s var(--ease),opacity 1.2s var(--ease);
+}
+.clue::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--accent);transform:scaleY(0);transform-origin:top;transition:transform .7s var(--ease)}
+.clue:hover{border-color:rgba(var(--accent-rgb),.55);background:rgba(255,255,255,.04)}
+.clue:active{transform:scale(.985)}
+.clue.open::before{transform:scaleY(1)}
+.clue-no{font:500 .66rem/1 var(--mono);letter-spacing:.26em;color:var(--muted)}
+.clue-text{font-size:1.08rem;font-weight:300;line-height:1.45;opacity:0;filter:blur(8px);transition:opacity .9s var(--ease),filter .9s var(--ease)}
+.clue.open .clue-text{opacity:1;filter:none}
+.clue-state{font:500 .62rem/1 var(--mono);letter-spacing:.24em;text-transform:uppercase;color:var(--muted)}
+.clue.locked{cursor:not-allowed;opacity:.7}
+.clue.locked:hover{border-color:var(--line);background:var(--panel)}
+.clue.locked .lock{width:20px;height:20px;stroke:var(--muted);fill:none;stroke-width:1.5}
+.bars{display:flex;flex-direction:column;gap:9px}
+.bars i{display:block;height:6px;background:rgba(255,255,255,.07);border-radius:1px}
+
+/* Archive */
+.archive{list-style:none;border-top:1px solid var(--line)}
+.archive li{display:grid;grid-template-columns:78px 1fr auto;gap:14px;align-items:baseline;padding:18px 2px;border-bottom:1px solid var(--line)}
+.archive .a-no{font:500 .68rem/1 var(--mono);letter-spacing:.2em;color:var(--accent)}
+.archive .a-text{font-weight:300;color:var(--soft)}
+.archive .a-tag{font:500 .58rem/1 var(--mono);letter-spacing:.2em;text-transform:uppercase;color:var(--muted)}
+@media (max-width:520px){.archive li{grid-template-columns:62px 1fr}.archive .a-tag{grid-column:2}}
+
+/* Timeline */
+.timeline{list-style:none;position:relative;padding-left:30px}
+.timeline::before{content:"";position:absolute;left:5px;top:6px;bottom:6px;width:1px;background:var(--line)}
+.timeline li{position:relative;padding:0 0 34px}
+.timeline li:last-child{padding-bottom:0}
+.timeline li::before{content:"";position:absolute;left:-30px;top:6px;width:11px;height:11px;border:1px solid var(--muted);background:var(--bg);border-radius:50%;transition:all .6s}
+.timeline li.done::before{background:var(--muted)}
+.timeline li.active::before{background:var(--accent);border-color:var(--accent);animation:pulse 2.6s ease-in-out infinite}
+.timeline h3{font:500 .78rem/1.3 var(--mono);letter-spacing:.2em;text-transform:uppercase;color:var(--soft)}
+.timeline li.active h3{color:#fff}
+.timeline p{margin-top:8px;color:var(--muted);font-weight:300;max-width:50ch}
+
+/* Reveal */
+.reveal{max-width:760px;margin:0 auto;padding:clamp(60px,12vw,110px) 20px 0;text-align:center}
+.reveal h2{font-weight:300;font-size:clamp(1.9rem,7vw,3.4rem);letter-spacing:-.03em;line-height:1.1;margin:18px 0 18px}
+.reveal .desc{color:var(--soft);font-size:1.1rem;font-weight:300;margin-bottom:34px}
+.reveal .body{text-align:left;border-top:1px solid var(--line);padding-top:30px;font-weight:300;color:var(--soft);overflow-wrap:anywhere}
+.reveal .body p{white-space:pre-line;margin-bottom:1.1em}
+.reveal .body a{color:#fff;text-decoration-color:var(--accent);text-underline-offset:4px}
+
+/* Footer */
+.foot{position:relative;z-index:2;text-align:center;padding:clamp(90px,16vw,150px) 20px calc(44px + env(safe-area-inset-bottom))}
+.foot p:first-child{color:var(--muted);font-weight:300;font-size:.95rem}
+.foot-date{margin-top:14px;font:500 .72rem/1 var(--mono);letter-spacing:.34em;color:var(--accent)}
+
+/* Buttons */
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 20px;
+  border:1px solid var(--line);background:var(--panel);color:var(--text);font:500 .72rem/1 var(--mono);letter-spacing:.18em;
+  text-transform:uppercase;text-decoration:none;transition:border-color .3s,background .3s;border-radius:4px;
+}
+.btn:hover{border-color:rgba(var(--accent-rgb),.7)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{filter:brightness(1.12)}
+.btn.danger{color:#ff8a98;border-color:rgba(255,90,110,.3)}
+.btn.small{min-height:40px;padding:0 14px;font-size:.66rem}
+
+/* Maintenance / gate / preview bar / toast */
+.center-screen{min-height:100vh;min-height:100svh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:40px 24px;gap:18px}
+.center-screen h1{font-weight:300;font-size:clamp(2rem,8vw,3.6rem);letter-spacing:-.03em}
+.center-screen p.muted{max-width:36ch}
+.gate-form{display:flex;flex-direction:column;gap:12px;width:min(100%,320px);margin-top:10px}
+#previewBar{
+  position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:90;
+  background:#111;border:1px solid var(--accent);padding:6px 6px 6px 16px;display:flex;align-items:center;gap:12px;
+  font:500 .66rem/1 var(--mono);letter-spacing:.16em;text-transform:uppercase;border-radius:40px;white-space:nowrap;max-width:94vw;
+}
+#toast{
+  position:fixed;left:50%;top:calc(70px + env(safe-area-inset-top));transform:translate(-50%,-12px);z-index:120;background:#121214;
+  border:1px solid var(--line);padding:12px 18px;font-size:.85rem;opacity:0;visibility:hidden;transition:all .4s var(--ease);
+  max-width:90vw;text-align:center;border-radius:6px;
+}
+#toast.show{opacity:1;visibility:visible;transform:translate(-50%,0)}
+
+/* ==========================================================================
+   6. ADMIN PANEL
+   ========================================================================== */
+.adm{max-width:1000px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 18px) 16px 140px}
+.adm-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:18px}
+.adm-bar h1{font:600 .82rem/1 var(--mono);letter-spacing:.3em}
+.adm-bar h1 span{color:var(--accent)}
+.adm-bar div{display:flex;gap:8px;flex-wrap:wrap}
+.notice{border:1px solid rgba(var(--accent-rgb),.45);background:rgba(var(--accent-rgb),.07);padding:14px 16px;font-size:.84rem;color:var(--soft);margin-bottom:20px;border-radius:4px}
+.notice strong{color:#fff}
+.tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--line);margin-bottom:22px;-webkit-overflow-scrolling:touch}
+.tabs button{padding:0 16px;min-height:46px;font:500 .7rem/1 var(--mono);letter-spacing:.2em;text-transform:uppercase;color:var(--muted);border-bottom:2px solid transparent;white-space:nowrap}
+.tabs button[aria-selected="true"]{color:#fff;border-color:var(--accent)}
+.card{border:1px solid var(--line);background:var(--panel);padding:18px;margin-bottom:16px;border-radius:6px}
+.card h2{font:600 .72rem/1 var(--mono);letter-spacing:.24em;text-transform:uppercase;color:var(--soft);margin-bottom:16px}
+.field{display:flex;flex-direction:column;gap:7px;margin-bottom:16px}
+.field:last-child{margin-bottom:0}
+.field>label,.lbl{font:500 .66rem/1.3 var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+.hint{font-size:.78rem;color:var(--muted);line-height:1.5}
+.adm input[type=text],.adm input[type=datetime-local],.adm input[type=password],.adm input[type=number],.adm select,.adm textarea,#gatePass{
+  width:100%;background:#0b0b0d;border:1px solid var(--line);color:var(--text);border-radius:5px;padding:12px;font:inherit;font-size:16px;min-height:46px;
+}
+.adm textarea{resize:vertical;min-height:92px;line-height:1.5}
+.adm input[type=color]{width:64px;height:46px;border:1px solid var(--line);background:#0b0b0d;border-radius:5px;padding:4px}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.chk{display:flex;align-items:center;gap:12px;min-height:44px;font-size:.92rem;color:var(--soft);cursor:pointer}
+.chk input{width:22px;height:22px;accent-color:var(--accent);flex:none}
+.clue-row{border:1px solid var(--line);background:#09090b;padding:14px;margin-bottom:12px;border-radius:6px}
+.clue-row .top-r{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:10px;flex-wrap:wrap}
+.clue-row .idx{font:500 .68rem/1 var(--mono);letter-spacing:.2em;color:var(--accent)}
+.clue-row .btns{display:flex;gap:6px}
+.clue-row .opts{display:flex;gap:22px;flex-wrap:wrap;margin-top:6px}
+.adm-save{
+  position:fixed;left:0;right:0;bottom:0;z-index:80;background:rgba(8,8,9,.96);border-top:1px solid var(--line);
+  padding:12px 16px calc(12px + env(safe-area-inset-bottom));display:flex;align-items:center;justify-content:space-between;gap:12px;
+}
+.adm-save #admStatus{font:500 .68rem/1.4 var(--mono);letter-spacing:.1em;color:var(--muted)}
+.adm-save #admStatus.dirty{color:#ffb454}
+.adm-save #admStatus.ok{color:#6fd39a}
+.adm-save #admStatus.bad{color:#ff8a98}
+.adm-save .inner{max-width:1000px;margin:0 auto;width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px}
+
+/* ---- Analytics dashboard ---- */
+.an-top{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.badge{display:inline-flex;align-items:center;gap:9px;font:500 .64rem/1 var(--mono);letter-spacing:.16em;text-transform:uppercase;padding:10px 14px;border:1px solid var(--line);border-radius:30px;color:var(--soft)}
+.badge i{width:8px;height:8px;border-radius:50%;background:var(--muted);flex:none}
+.badge.live i{background:#4cd48a;box-shadow:0 0 0 4px rgba(76,212,138,.15)}
+.badge.sample i{background:#ffb454}
+.badge.bad i{background:#ff8a98}
+.kpis{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:16px}
+@media(min-width:760px){.kpis{grid-template-columns:repeat(5,1fr)}}
+.kpi{border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:16px 14px 13px;min-width:0}
+.kpi b{display:block;font-size:1.75rem;font-weight:300;letter-spacing:-.02em;line-height:1.1;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.kpi span{display:block;margin-top:8px;font:500 .58rem/1.3 var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+.kpi.hot b{color:#6fd39a}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;margin-bottom:14px;max-width:100%}
+.seg button{padding:0 14px;min-height:42px;font:500 .62rem/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed="true"]{background:rgba(var(--accent-rgb),.25);color:#fff}
+.chart{display:flex;align-items:flex-end;gap:3px;height:176px;padding-top:12px}
+.chart .col{flex:1;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;cursor:pointer;border-radius:2px}
+.chart .col:hover,.chart .col:focus-visible{background:rgba(255,255,255,.05)}
+.chart .bar{display:block;width:100%;background:var(--accent);border-radius:2px 2px 0 0;opacity:.9}
+.chart .bar.zero{background:var(--line);opacity:1}
+.chart-x{display:flex;gap:3px;margin-top:8px}
+.chart-x span{flex:1;min-width:0;text-align:center;font:500 .54rem/1 var(--mono);color:var(--muted);white-space:nowrap;overflow:visible}
+#anChartNote{margin-top:12px;min-height:1.5em;color:var(--soft)}
+.tbl-wrap{overflow-x:auto}
+.tbl{width:100%;border-collapse:collapse;font-size:.86rem}
+.tbl th{font:500 .58rem/1 var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--muted);text-align:right;padding:0 8px 10px;white-space:nowrap}
+.tbl td{padding:12px 8px;border-top:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums;color:var(--soft);white-space:nowrap}
+.tbl th:first-child,.tbl td:first-child{text-align:left;padding-left:0}
+.tbl td:first-child{color:var(--text)}
+.bar-row{display:grid;grid-template-columns:minmax(96px,1.1fr) 2.2fr minmax(70px,auto);gap:12px;align-items:center;padding:11px 0;border-top:1px solid var(--line);font-size:.86rem}
+.bar-row:first-child{border-top:0}
+.bar-row .nm{display:flex;align-items:center;gap:10px;min-width:0}
+.bar-row .nm em{font:500 .58rem/1 var(--mono);letter-spacing:.08em;color:var(--accent);font-style:normal;border:1px solid var(--line);padding:5px 6px;border-radius:3px;flex:none;min-width:28px;text-align:center}
+.bar-row .nm span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar-row .track{height:6px;background:rgba(255,255,255,.06);border-radius:3px;overflow:hidden}
+.bar-row .track i{display:block;height:100%;background:var(--accent);border-radius:3px}
+.bar-row .val{text-align:right;font:500 .78rem/1 var(--mono);color:var(--text);white-space:nowrap}
+.bar-row .val small{display:block;margin-top:6px;font-size:.58rem;color:var(--muted);letter-spacing:.04em}
+@media(max-width:560px){
+  .bar-row{grid-template-columns:1fr auto;row-gap:8px}
+  .bar-row .track{grid-column:1 / -1;order:3}
+}
+.two{display:grid;grid-template-columns:1fr;gap:22px}
+@media(min-width:760px){.two{grid-template-columns:1fr 1fr}}
+.sub-h{font:500 .6rem/1 var(--mono);letter-spacing:.18em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.recent{list-style:none}
+.recent li{display:grid;grid-template-columns:86px 1fr auto;gap:10px;padding:11px 0;border-top:1px solid var(--line);font-size:.84rem;color:var(--soft);align-items:center}
+.recent li:first-child{border-top:0}
+.recent .when{font:500 .62rem/1 var(--mono);letter-spacing:.06em;color:var(--muted)}
+.recent .dur{font:500 .7rem/1 var(--mono);color:var(--soft)}
+.adm details.card>summary{list-style:none;cursor:pointer;min-height:44px;display:flex;align-items:center;font:600 .72rem/1.3 var(--mono);letter-spacing:.2em;text-transform:uppercase;color:var(--soft)}
+.adm details.card>summary::-webkit-details-marker{display:none}
+.adm details.card>summary::after{content:"+";margin-left:auto;color:var(--accent);font-size:1.2rem}
+.adm details.card[open]>summary::after{content:"\2013"}
+.adm details.card[open]>summary{margin-bottom:12px}
+.steps{padding-left:20px;margin:14px 0}
+.steps li{margin-bottom:7px}
+#anSql{font:12px/1.5 var(--mono);min-height:220px}
+
+/* ==========================================================================
+   7. REDUCED MOTION
+   ========================================================================== */
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;animation-delay:0s!important;transition-duration:.001ms!important;transition-delay:0s!important}
+  .light,.scroll-cue{animation:none!important}
+  .fi,.rv{opacity:1;transform:none}
+}
+</style>
+</head>
+<body>
+
+<noscript><p style="position:relative;z-index:5;padding:40px;text-align:center;color:#999">JavaScript is required to view THE UNKNOWN.</p></noscript>
+
+<!-- Loader -->
+<div id="loader" role="status" aria-label="Loading">
+  <div class="l-text">THE UNKNOWN</div>
+  <div class="l-bar"></div>
+</div>
+
+<!-- Background atmosphere -->
+<div class="bg" aria-hidden="true">
+  <div class="light l1"></div><div class="light l2"></div>
+  <div class="grain"></div><div class="vignette"></div>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<!-- =====================================================================
+     PUBLIC SITE
+     ===================================================================== -->
+<div id="site">
+  <header class="top">
+    <a class="logo" href="#hero" data-scroll="#hero" aria-label="THE UNKNOWN, back to top"><i class="logo-mark"></i>THE UNKNOWN</a>
+    <nav class="nav" id="nav" aria-label="Primary">
+      <a href="#hero" data-scroll="#hero">Countdown</a>
+      <a href="#clues" data-scroll="#clues" data-needs-clues>Clues</a>
+      <a href="#archive" data-scroll="#archive" data-needs-clues>Archive</a>
+      <a href="#timeline" data-scroll="#timeline">Timeline</a>
+    </nav>
+    <div class="tools">
+      <button id="soundBtn" class="icon-btn" type="button" aria-pressed="false" aria-label="Toggle atmospheric sound">
+        <svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="wave" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/><path class="slash" d="M16 9.5l5 5M21 9.5l-5 5"/></svg>
+      </button>
+      <a id="adminLink" class="icon-btn" href="#admin" aria-label="Admin access" title="Admin">
+        <svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="1.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg>
+      </a>
+      <button id="menuBtn" class="icon-btn menu-btn" type="button" aria-expanded="false" aria-controls="nav" aria-label="Open menu">
+        <svg viewBox="0 0 24 24"><path class="bar1" d="M5 9h14"/><path class="bar2" d="M5 15h14"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- HERO + COUNTDOWN -->
+    <section class="hero" id="hero">
+      <p class="eyebrow fi" style="--d:.2"><span class="dot"></span><span id="heroLabel"></span></p>
+      <h1 id="heroTitle" class="fi" style="--d:.5"></h1>
+      <p class="sub fi" id="heroSub" style="--d:.9"></p>
+      <p class="fragment fi" id="fragment" aria-hidden="true" style="--d:1.2"></p>
+
+      <div id="cdWrap" class="fi" style="--d:1.35">
+        <div class="cd" role="timer" aria-label="Time remaining until the date">
+          <div class="cell"><span class="num" id="cdD">00</span><span class="lab">Days</span></div>
+          <div class="cell"><span class="num" id="cdH">00</span><span class="lab">Hours</span></div>
+          <div class="cell"><span class="num" id="cdM">00</span><span class="lab">Minutes</span></div>
+          <div class="cell"><span class="num" id="cdS">00</span><span class="lab">Seconds</span></div>
+        </div>
+      </div>
+      <div id="doneWrap" hidden>
+        <h2 class="done-title">THE UNKNOWN IS NO LONGER UNKNOWN.</h2>
+      </div>
+
+      <p class="date-line fi" id="dateLine" style="--d:1.5"></p>
+      <p class="remember fi" id="remember" style="--d:1.65"></p>
+      <div class="scroll-cue" aria-hidden="true"></div>
+    </section>
+
+    <!-- REVEAL (only when countdown is complete and reveal mode is enabled, or in preview) -->
+    <section class="reveal" id="reveal" hidden>
+      <p class="eyebrow"><span class="dot"></span>The Reveal</p>
+      <h2 id="revealHeading"></h2>
+      <p class="desc" id="revealDesc"></p>
+      <div class="body" id="revealBody"></div>
+    </section>
+
+    <!-- CLUES -->
+    <section class="sec" id="clues" data-needs-clues>
+      <div class="sec-head rv">
+        <p class="eyebrow"><span class="dot"></span>Signals</p>
+        <h2>Fragments of the unknown.</h2>
+        <p class="muted">Tap a signal to uncover it. Some remain locked.</p>
+      </div>
+      <div class="clue-grid" id="clueGrid"></div>
+    </section>
+
+    <!-- ARCHIVE -->
+    <section class="sec" id="archive" data-needs-clues>
+      <div class="sec-head rv">
+        <p class="eyebrow"><span class="dot"></span>Archive</p>
+        <h2>Everything uncovered. Permanently.</h2>
+        <p class="muted">Every unlocked signal stays here.</p>
+      </div>
+      <ol class="archive rv" id="archiveList"></ol>
+    </section>
+
+    <!-- TIMELINE -->
+    <section class="sec" id="timeline">
+      <div class="sec-head rv">
+        <p class="eyebrow"><span class="dot"></span>Progression</p>
+        <h2>The path to the date.</h2>
+      </div>
+      <ol class="timeline rv" id="timelineList"></ol>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p id="footText"></p>
+    <p class="foot-date" id="footDate"></p>
+  </footer>
+</div>
+
+<!-- Maintenance screen -->
+<section id="maint" class="center-screen" hidden>
+  <p class="eyebrow"><span class="dot"></span>THE UNKNOWN</p>
+  <h1>Be right back.</h1>
+  <p class="muted" id="maintMsg"></p>
+</section>
+
+<!-- Preview bar (shown in #preview / #preview-reveal) -->
+<div id="previewBar" hidden>
+  <span id="previewLabel">Preview</span>
+  <a class="btn small" href="#admin">Back to admin</a>
+</div>
+
+<!-- =====================================================================
+     ADMIN — optional local lock screen
+     ===================================================================== -->
+<section id="lockGate" class="center-screen" hidden>
+  <p class="eyebrow">Admin</p>
+  <h1>Enter passcode</h1>
+  <p class="muted">Convenience lock only. This is not real security.</p>
+  <form class="gate-form" id="gateForm" autocomplete="off">
+    <input id="gatePass" type="password" placeholder="Passcode" aria-label="Passcode" autocomplete="off">
+    <button class="btn primary" type="submit">Unlock</button>
+    <a class="btn" href="#">Leave</a>
+    <p class="hint" id="gateMsg" role="alert"></p>
+  </form>
+</section>
+
+<!-- =====================================================================
+     ADMIN DASHBOARD  (index.html#admin)
+     ===================================================================== -->
+<section id="admin" hidden>
+  <div class="adm">
+    <div class="adm-bar">
+      <h1>THE UNKNOWN <span>/ ADMIN</span></h1>
+      <div>
+        <button class="btn small" id="btnPreview" type="button">Preview website</button>
+        <button class="btn small" id="btnExit" type="button">Exit</button>
+      </div>
+    </div>
+
+    <div class="notice">
+      <strong>This panel is not secure.</strong> It is a static file: any passcode can be inspected or bypassed, and your changes
+      are saved only in <strong>this browser on this device</strong> (localStorage). Visitors will not see them until you
+      export your settings and bake them into the file (System tab). Real owner-only login needs a backend such as Supabase.
+    </div>
+    <div class="notice" id="storeWarn" hidden>
+      <strong>Saving is blocked in this browser mode.</strong> This usually happens when index.html is opened straight from the Files app.
+      Changes will be lost when you close the tab. Open the website from a real web address (GitHub + Vercel) and the admin panel will save normally.
+    </div>
+
+    <div class="tabs" role="tablist" aria-label="Admin sections">
+      <button type="button" role="tab" data-tab="stats" aria-selected="true">Analytics</button>
+      <button type="button" role="tab" data-tab="site" aria-selected="false">Website</button>
+      <button type="button" role="tab" data-tab="clues" aria-selected="false">Clues</button>
+      <button type="button" role="tab" data-tab="reveal" aria-selected="false">Reveal</button>
+      <button type="button" role="tab" data-tab="system" aria-selected="false">System</button>
+    </div>
+
+    <!-- ANALYTICS -->
+    <div data-pane="stats">
+      <div class="an-top">
+        <span class="badge" id="anBadge"><i></i><span id="anBadgeText">Loading</span></span>
+        <div class="row">
+          <button class="btn small" id="btnAnSample" type="button">Sample data</button>
+          <button class="btn small" id="btnAnRefresh" type="button">Refresh</button>
+        </div>
+      </div>
+      <p class="hint" id="anNote" style="margin-bottom:16px"></p>
+
+      <div class="card" id="anLogin" hidden>
+        <h2>Owner sign-in</h2>
+        <p class="hint" style="margin-bottom:14px">Live analytics can be read only by the owner account you created in Supabase.</p>
+        <div class="field"><label for="anEmail">Email</label><input id="anEmail" type="text" inputmode="email" autocomplete="username" autocapitalize="off" data-nodirty></div>
+        <div class="field"><label for="anPass">Password</label><input id="anPass" type="password" autocomplete="current-password" data-nodirty></div>
+        <button class="btn primary" id="btnAnLogin" type="button">Sign in</button>
+        <p class="hint" id="anLoginMsg" role="alert" style="margin-top:10px"></p>
+      </div>
+
+      <div id="anBody">
+        <div class="kpis" id="anKpis"></div>
+
+        <div class="card">
+          <h2>Visits over time</h2>
+          <div class="seg" id="anSeg">
+            <button type="button" data-g="hour" aria-pressed="true">Hours</button>
+            <button type="button" data-g="day" aria-pressed="false">Days</button>
+            <button type="button" data-g="month" aria-pressed="false">Months</button>
+          </div>
+          <div class="chart" id="anChart"></div>
+          <div class="chart-x" id="anAxis" aria-hidden="true"></div>
+          <p class="hint" id="anChartNote"></p>
+        </div>
+
+        <div class="card">
+          <h2>Totals by period</h2>
+          <div class="tbl-wrap"><table class="tbl" id="anPeriods"></table></div>
+        </div>
+
+        <div class="card">
+          <h2>Visits by country</h2>
+          <div id="anCountries"></div>
+        </div>
+
+        <div class="card">
+          <h2>Time spent on the website</h2>
+          <div id="anDur"></div>
+        </div>
+
+        <div class="card">
+          <h2>Devices &amp; sources</h2>
+          <div class="two">
+            <div><p class="sub-h">Devices</p><div id="anDevices"></div></div>
+            <div><p class="sub-h">Where they came from</p><div id="anSources"></div></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Latest visits</h2>
+          <ul class="recent" id="anRecent"></ul>
+        </div>
+      </div>
+
+      <details class="card" id="anSetup">
+        <summary>Connect live analytics (all visitors, all devices)</summary>
+        <p class="hint">Without this, the dashboard can only show visits recorded in this one browser. A free Supabase project stores every visit so you can see all visitors worldwide. Visitors never see this data; only your owner login can read it.</p>
+        <ol class="hint steps">
+          <li>Create a free project at supabase.com.</li>
+          <li>Authentication &rarr; Users &rarr; Add user. Enter your email and a password, and tick Auto Confirm. Then Authentication &rarr; Sign In / Providers &rarr; turn off "Allow new users to sign up".</li>
+          <li>Type your owner email below, copy the SQL, paste it in SQL Editor, and press Run.</li>
+          <li>Project Settings &rarr; API: copy the Project URL and the anon (publishable) key into the two boxes below, then press Save settings.</li>
+          <li>System tab &rarr; Export settings, paste the JSON over <code>BAKED_CONFIG</code>, and re-deploy. Visitors are only counted once the connection is in the deployed file.</li>
+        </ol>
+        <div class="field"><label for="fSbUrl">Supabase project URL</label><input id="fSbUrl" type="text" inputmode="url" autocapitalize="off" placeholder="https://xxxxxxxx.supabase.co"></div>
+        <div class="field"><label for="fSbKey">Supabase anon / publishable key</label><input id="fSbKey" type="text" autocapitalize="off" placeholder="eyJ... or sb_publishable_..."><span class="hint">This key is designed to be public. Never paste a service_role or secret key here.</span></div>
+        <div class="field"><label for="anOwner">Your owner email (goes into the SQL)</label><input id="anOwner" type="text" inputmode="email" autocapitalize="off" data-nodirty></div>
+        <div class="field"><label for="anSql">SQL to run once</label><textarea id="anSql" readonly spellcheck="false" data-nodirty></textarea></div>
+        <button class="btn small" id="btnCopySql" type="button">Copy SQL</button>
+      </details>
+
+      <div class="card">
+        <h2>Tracking options</h2>
+        <label class="chk"><input id="anIgnoreMe" type="checkbox" data-nodirty>Do not count visits from this browser (recommended for the owner)</label>
+        <p class="hint" style="margin:6px 0 14px">Only the country code is stored (looked up from the visitor's IP by a third-party service). IP addresses are never saved. Counts can be inflated by someone deliberately sending fake visits, so treat them as a campaign guide, not an audit.</p>
+        <button class="btn danger small" id="btnAnClearLocal" type="button">Clear this browser's local analytics</button>
+      </div>
+    </div>
+
+    <!-- WEBSITE -->
+    <div data-pane="site" hidden>
+      <div class="card">
+        <h2>Text &amp; date</h2>
+        <div class="field"><label for="fLabel">Small label</label><input id="fLabel" type="text" maxlength="120"></div>
+        <div class="field"><label for="fHeadline">Main headline</label><input id="fHeadline" type="text" maxlength="160"></div>
+        <div class="field"><label for="fSubtitle">Subtitle</label><input id="fSubtitle" type="text" maxlength="240"></div>
+        <div class="field">
+          <label for="fTarget">Campaign date &amp; time (IST, Asia/Kolkata)</label>
+          <input id="fTarget" type="datetime-local">
+          <span class="hint">Interpreted as India Standard Time (UTC+05:30) for every visitor, whatever their own time zone.</span>
+        </div>
+        <div class="field"><label for="fDateDisplay">Date display text</label><input id="fDateDisplay" type="text" maxlength="120"></div>
+        <div class="field"><label for="fRemember">Line below countdown</label><input id="fRemember" type="text" maxlength="160"></div>
+        <div class="field"><label for="fFooter">Footer text</label><input id="fFooter" type="text" maxlength="200"></div>
+        <div class="field"><label for="fFooterDate">Footer date text</label><input id="fFooterDate" type="text" maxlength="40"></div>
+      </div>
+
+      <div class="card">
+        <h2>Look</h2>
+        <div class="field"><span class="lbl">Accent colour</span><div class="row"><input id="fAccent" type="color" aria-label="Accent colour"><button class="btn small" id="btnAccentReset" type="button">Reset crimson</button></div></div>
+        <div class="field"><label for="fTheme">Background theme</label><select id="fTheme"></select></div>
+      </div>
+
+      <div class="card">
+        <h2>Features</h2>
+        <label class="chk"><input id="fCluesEnabled" type="checkbox">Show clue, archive &amp; fragment sections</label>
+        <label class="chk"><input id="fSoundEnabled" type="checkbox">Show the sound toggle</label>
+        <div class="field" style="margin-top:12px">
+          <label for="fAudioUrl">Audio file (optional)</label>
+          <input id="fAudioUrl" type="text" inputmode="url" placeholder="e.g. ambience.mp3 or https://…/loop.mp3" maxlength="500">
+          <span class="hint">Sound is OFF by default and the toggle stays disabled until you add a licensed audio file here. Upload the file next to index.html (or host it) and enter its path. Use only audio you have the rights to.</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Fragments &amp; timeline</h2>
+        <div class="field">
+          <label for="fFragments">Mysterious text fragments (one per line, rotate under the subtitle)</label>
+          <textarea id="fFragments" rows="5"></textarea>
+        </div>
+        <div class="field">
+          <label for="fTimeline">Timeline (one stage per line: Title | Description)</label>
+          <textarea id="fTimeline" rows="6"></textarea>
+        </div>
+        <div class="field">
+          <label for="fStage">Active stage number</label>
+          <input id="fStage" type="number" min="1" max="8" step="1">
+          <span class="hint">Stages before this are marked done. When the countdown ends, the final stage becomes active.</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- CLUES -->
+    <div data-pane="clues" hidden>
+      <div class="card">
+        <h2>Clue management</h2>
+        <p class="hint" style="margin-bottom:14px">
+          <strong>Locked</strong> clues appear publicly as a locked card without their text. <strong>Hidden</strong> clues do not appear at all.
+          Only unlocked, visible clues enter the permanent archive. Use the arrows to reorder.
+        </p>
+        <div id="clueList"></div>
+        <button class="btn" id="btnAddClue" type="button">+ Add clue</button>
+      </div>
+    </div>
+
+    <!-- REVEAL -->
+    <div data-pane="reveal" hidden>
+      <div class="card">
+        <h2>Final reveal</h2>
+        <label class="chk"><input id="fRevealEnabled" type="checkbox">Enable reveal mode (shown to visitors once the countdown ends)</label>
+        <div class="field" style="margin-top:12px"><label for="fRevealHeading">Reveal heading</label><input id="fRevealHeading" type="text" maxlength="160"></div>
+        <div class="field"><label for="fRevealDesc">Reveal description</label><input id="fRevealDesc" type="text" maxlength="300"></div>
+        <div class="field">
+          <label for="fRevealContent">Reveal content</label>
+          <textarea id="fRevealContent" rows="9" maxlength="8000"></textarea>
+          <span class="hint">Plain text. Blank line = new paragraph. Links starting with http(s):// become clickable. Nothing here is shown publicly before the countdown ends.</span>
+        </div>
+        <button class="btn" id="btnPreviewReveal" type="button">Preview reveal mode</button>
+        <p class="hint" style="margin-top:10px">Previews save your changes first.</p>
+      </div>
+    </div>
+
+    <!-- SYSTEM -->
+    <div data-pane="system" hidden>
+      <div class="card">
+        <h2>Maintenance</h2>
+        <label class="chk"><input id="fMaintenance" type="checkbox">Maintenance mode (public pages show a holding screen)</label>
+        <div class="field" style="margin-top:12px"><label for="fMaintMsg">Maintenance message</label><input id="fMaintMsg" type="text" maxlength="200"></div>
+        <p class="hint">Use "Preview website" to bypass it. It only affects this browser unless baked into the file.</p>
+      </div>
+
+      <div class="card">
+        <h2>Optional local passcode</h2>
+        <p class="hint" style="margin-bottom:12px">A convenience lock for this browser only. It is <strong>not security</strong>: anyone can read it from the page or clear it from browser storage. Do not reuse a real password.</p>
+        <div class="field"><label for="fPass">New passcode</label><input id="fPass" type="password" autocomplete="new-password" maxlength="64"></div>
+        <div class="row">
+          <button class="btn small" id="btnSetPass" type="button">Set passcode</button>
+          <button class="btn small" id="btnClearPass" type="button">Remove passcode</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Export / import settings</h2>
+        <p class="hint" style="margin-bottom:12px">Export your saved settings as JSON. To publish them to all visitors, paste the JSON into <code>BAKED_CONFIG</code> in the file's script and re-deploy. The passcode is never exported.</p>
+        <div class="row" style="margin-bottom:12px">
+          <button class="btn small" id="btnExport" type="button">Export settings</button>
+          <button class="btn small" id="btnCopy" type="button">Copy</button>
+          <button class="btn small" id="btnDownload" type="button">Download .json</button>
+        </div>
+        <div class="field"><label for="fExport">Settings JSON</label><textarea id="fExport" rows="7" spellcheck="false"></textarea></div>
+        <button class="btn small" id="btnImport" type="button">Import from box above</button>
+      </div>
+
+      <div class="card">
+        <h2>Reset</h2>
+        <p class="hint" style="margin-bottom:12px">Clears everything saved in this browser and restores the file's defaults.</p>
+        <button class="btn danger small" id="btnReset" type="button">Reset website settings</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="adm-save">
+    <div class="inner">
+      <span id="admStatus">No changes</span>
+      <button class="btn primary" id="btnSave" type="button">Save settings</button>
+    </div>
+  </div>
+</section>
+
+<script>
+/* ============================================================================
+   THE UNKNOWN — application script (vanilla JS, no dependencies)
+   ============================================================================ */
+(function () {
+  'use strict';
+
+  /* ------------------------------------------------------------------------
+     0. CONFIG
+     ------------------------------------------------------------------------ */
+  // Paste exported admin settings here to publish them to ALL visitors.
+  // WARNING: everything placed here is visible to anyone via "view source".
+  const BAKED_CONFIG = null;
+
+  const STORE_KEY = 'theunknown.settings.v1';   // localStorage: admin settings (this browser only)
+  const SEEN_KEY  = 'theunknown.seen.v1';       // localStorage: clues this visitor has uncovered
+  const IST_OFFSET_MS = 5.5 * 3600 * 1000;      // India Standard Time, UTC+05:30 (no DST)
+
+  const THEMES = {
+    void:     { name: 'Void (pure black)', bg: '#050505' },
+    carbon:   { name: 'Carbon',            bg: '#0b0b0d' },
+    midnight: { name: 'Midnight',          bg: '#04060a' },
+    ember:    { name: 'Ember',             bg: '#0a0504' }
+  };
+
+  const DEFAULTS = {
+    label: 'AN UNKNOWN EVENT',
+    headline: 'Something Is Coming.',
+    subtitle: "You don't know what. That's the point.",
+    target: '2027-09-01T00:00:00+05:30',
+    dateDisplay: '1 September 2027 · 12:00 AM IST',
+    remember: 'Remember the date.',
+    footerText: 'Some things are better left unknown. For now.',
+    footerDate: '01.09.2027',
+    accent: '#b3122d',
+    theme: 'void',
+    soundEnabled: true,
+    audioUrl: '',
+    cluesEnabled: true,
+    fragments: ['You are early.', 'Look closer.', 'Silence is part of it.', 'Not yet.'],
+    timeline: [
+      { title: 'The Signal',    text: 'A quiet transmission begins.' },
+      { title: 'The Clues',     text: 'Fragments surface, one at a time.' },
+      { title: 'The Countdown', text: 'Time narrows. Nothing else changes.' },
+      { title: 'The Unknown',   text: '01.09.2027. Everything is revealed.' }
+    ],
+    activeStage: 2,
+    clues: [
+      { id: 'c1', text: 'Not everything is what it seems.',      locked: false, visible: true },
+      { id: 'c2', text: 'Some answers need the right moment.',   locked: false, visible: true },
+      { id: 'c3', text: 'The date matters more than you think.', locked: false, visible: true },
+      { id: 'c4', text: 'Reserved for a later signal.',          locked: true,  visible: true },
+      { id: 'c5', text: 'Reserved for a later signal.',          locked: true,  visible: true }
+    ],
+    reveal: { enabled: false, heading: '', description: '', content: '' },
+    maintenance: false,
+    maintenanceMessage: 'Briefly offline. Please return shortly.',
+    lock: '',  // optional convenience passcode hash (NOT security)
+    sbUrl: '', // optional Supabase project URL (public by design)
+    sbKey: ''  // optional Supabase anon/publishable key (public by design)
+  };
+
+  /* ------------------------------------------------------------------------
+     1. HELPERS
+     ------------------------------------------------------------------------ */
+  const $  = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => Array.prototype.slice.call((r || document).querySelectorAll(s));
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const pad = (n, w) => String(n).padStart(w || 2, '0');
+  const uid = () => 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+  function el(tag, props, kids) {
+    const n = document.createElement(tag);
+    if (props) for (const k in props) {
+      const v = props[k];
+      if (v === false || v == null) continue;
+      if (k === 'class') n.className = v;
+      else if (k === 'text') n.textContent = v;
+      else if (k.slice(0, 2) === 'on') n.addEventListener(k.slice(2), v);
+      else n.setAttribute(k, v === true ? '' : v);
+    }
+    (kids || []).forEach(function (c) { n.append(c); });
+    return n;
+  }
+  function svgEl(html) { const t = document.createElement('span'); t.innerHTML = html; return t.firstChild; }
+
+  // localStorage wrapper with in-memory fallback (private mode etc.)
+  const mem = {};
+  const store = {
+    get: function (k) { try { return localStorage.getItem(k); } catch (e) { return mem[k] === undefined ? null : mem[k]; } },
+    set: function (k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { mem[k] = v; return false; } },
+    del: function (k) { try { localStorage.removeItem(k); } catch (e) { delete mem[k]; } }
+  };
+
+  // Detect whether localStorage really works (it throws when a file is opened from some app/content URLs)
+  store.ok = (function () { try { localStorage.setItem('__t', '1'); localStorage.removeItem('__t'); return true; } catch (e) { return false; } })();
+
+  function uuid() {
+    try { if (window.crypto && crypto.randomUUID) return crypto.randomUUID(); } catch (e) {}
+    const h = function (n) { let s = ''; for (let i = 0; i < n; i++) s += Math.floor(Math.random() * 16).toString(16); return s; };
+    return h(8) + '-' + h(4) + '-4' + h(3) + '-' + '89ab'[Math.floor(Math.random() * 4)] + h(3) + '-' + h(12);
+  }
+
+  let toastT;
+  function toast(msg) {
+    const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(toastT); toastT = setTimeout(function () { t.classList.remove('show'); }, 3200);
+  }
+
+  // Cheap non-cryptographic hash. Only used for the optional convenience lock. NOT SECURE.
+  function hashPass(s) {
+    let h1 = 0xdeadbeef ^ 7, h2 = 0x41c6ce57 ^ 7;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+  }
+
+  /* ------------------------------------------------------------------------
+     2. SETTINGS (load / sanitize / persist)
+     ------------------------------------------------------------------------ */
+  // Validates arbitrary input into a safe settings object (falls back to defaults per field).
+  function sanitize(src) {
+    const d = clone(DEFAULTS);
+    if (!src || typeof src !== 'object') return d;
+    const str = function (v, f, max) { return typeof v === 'string' ? v.slice(0, max || 500) : f; };
+    const bool = function (v, f) { return typeof v === 'boolean' ? v : f; };
+
+    d.label = str(src.label, d.label, 120);
+    d.headline = str(src.headline, d.headline, 160);
+    d.subtitle = str(src.subtitle, d.subtitle, 240);
+    d.target = (typeof src.target === 'string' && !isNaN(Date.parse(src.target))) ? src.target : d.target;
+    d.dateDisplay = str(src.dateDisplay, d.dateDisplay, 120);
+    d.remember = str(src.remember, d.remember, 160);
+    d.footerText = str(src.footerText, d.footerText, 200);
+    d.footerDate = str(src.footerDate, d.footerDate, 40);
+    d.accent = (typeof src.accent === 'string' && /^#[0-9a-f]{6}$/i.test(src.accent)) ? src.accent : d.accent;
+    d.theme = (typeof src.theme === 'string' && THEMES[src.theme]) ? src.theme : d.theme;
+    d.soundEnabled = bool(src.soundEnabled, d.soundEnabled);
+    d.audioUrl = str(src.audioUrl, d.audioUrl, 500).trim();
+    d.cluesEnabled = bool(src.cluesEnabled, d.cluesEnabled);
+    d.maintenance = bool(src.maintenance, d.maintenance);
+    d.maintenanceMessage = str(src.maintenanceMessage, d.maintenanceMessage, 200);
+    d.lock = str(src.lock, '', 64);
+    const sbu = typeof src.sbUrl === 'string' ? src.sbUrl.trim().replace(/\/+$/, '') : '';
+    d.sbUrl = /^https:\/\/[a-z0-9.-]+$/i.test(sbu) ? sbu : '';
+    const sbk = typeof src.sbKey === 'string' ? src.sbKey.trim() : '';
+    d.sbKey = /^[\w.\-]{20,800}$/.test(sbk) ? sbk : '';
+
+    if (Array.isArray(src.fragments)) {
+      d.fragments = src.fragments.filter(function (x) { return typeof x === 'string' && x.trim(); })
+        .map(function (x) { return x.trim().slice(0, 200); }).slice(0, 20);
+    }
+    if (Array.isArray(src.timeline)) {
+      d.timeline = src.timeline.filter(function (x) { return x && typeof x.title === 'string' && x.title.trim(); })
+        .map(function (x) { return { title: x.title.trim().slice(0, 80), text: str(x.text, '', 200).trim() }; }).slice(0, 8);
+    }
+    const stage = parseInt(src.activeStage, 10);
+    d.activeStage = Math.max(1, Math.min(d.timeline.length || 1, isNaN(stage) ? d.activeStage : stage));
+
+    if (Array.isArray(src.clues)) {
+      d.clues = src.clues.filter(function (c) { return c && typeof c === 'object'; }).map(function (c) {
+        return {
+          id: (typeof c.id === 'string' && c.id) ? c.id.slice(0, 40) : uid(),
+          text: str(c.text, '', 400),
+          locked: !!c.locked,
+          visible: c.visible !== false
+        };
+      }).slice(0, 100);
+    }
+    if (src.reveal && typeof src.reveal === 'object') {
+      d.reveal = {
+        enabled: !!src.reveal.enabled,
+        heading: str(src.reveal.heading, '', 160),
+        description: str(src.reveal.description, '', 300),
+        content: str(src.reveal.content, '', 8000)
+      };
+    }
+    return d;
+  }
+
+  function loadSettings() {
+    let stored = null;
+    try { stored = JSON.parse(store.get(STORE_KEY) || 'null'); } catch (e) { stored = null; }
+    return sanitize(Object.assign({}, BAKED_CONFIG || {}, stored || {}));
+  }
+
+  let settings = loadSettings();
+  let draft = null;           // working copy inside the admin panel
+  let mode = 'public';        // 'public' | 'preview' | 'preview-reveal' | 'admin'
+  let adminUnlocked = false;
+
+  function persist() { return store.set(STORE_KEY, JSON.stringify(settings)); }
+
+  function getSeen() {
+    try { return new Set(JSON.parse(store.get(SEEN_KEY) || '[]')); } catch (e) { return new Set(); }
+  }
+  function markSeen(id) { const s = getSeen(); s.add(id); store.set(SEEN_KEY, JSON.stringify(Array.from(s))); }
+
+  /* ------------------------------------------------------------------------
+     3. THEME
+     ------------------------------------------------------------------------ */
+  function applyTheme() {
+    const t = THEMES[settings.theme] || THEMES.void;
+    const r = document.documentElement.style;
+    r.setProperty('--bg', t.bg);
+    r.setProperty('--accent', settings.accent);
+    const n = parseInt(settings.accent.slice(1), 16);
+    r.setProperty('--accent-rgb', ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255));
+    $('#metaTheme').setAttribute('content', t.bg);
+  }
+
+  /* ------------------------------------------------------------------------
+     4. COUNTDOWN (real, time-based; target interpreted with IST offset)
+     ------------------------------------------------------------------------ */
+  function targetMs() {
+    const t = Date.parse(settings.target);
+    return isNaN(t) ? Date.parse(DEFAULTS.target) : t;
+  }
+  function isComplete() { return mode === 'preview-reveal' || Date.now() >= targetMs(); }
+  function revealVisible() { return isComplete() && (settings.reveal.enabled || mode === 'preview-reveal'); }
+
+  const cd = { d: $('#cdD'), h: $('#cdH'), m: $('#cdM'), s: $('#cdS') };
+  const last = { d: null, h: null, m: null, s: null };
+  let lastComplete = null, tickTimer = null;
+
+  function setNum(key, value) {
+    const text = pad(value, 2);
+    if (last[key] === text) return;
+    last[key] = text;
+    const n = cd[key];
+    n.textContent = text;
+    if (!reduced) { n.classList.remove('tick'); void n.offsetWidth; n.classList.add('tick'); } // restart transition
+  }
+
+  function tick() {
+    const diff = targetMs() - Date.now();
+    const complete = isComplete();
+    if (complete !== lastComplete) { lastComplete = complete; applyState(); }
+    if (!complete) {
+      const total = Math.max(0, Math.floor(diff / 1000));
+      setNum('d', Math.floor(total / 86400));
+      setNum('h', Math.floor((total % 86400) / 3600));
+      setNum('m', Math.floor((total % 3600) / 60));
+      setNum('s', total % 60);
+    }
+    clearTimeout(tickTimer);
+    tickTimer = setTimeout(tick, 1000 - (Date.now() % 1000) + 8); // align to the next second boundary
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) tick(); });
+
+  // Switches between "counting down" and "completed" presentation
+  function applyState() {
+    const done = isComplete();
+    $('#cdWrap').hidden = done;
+    $('#doneWrap').hidden = !done;
+    const showReveal = revealVisible();
+    $('#reveal').hidden = !showReveal;
+    if (showReveal) renderReveal();
+    renderTimeline();
+  }
+
+  /* ------------------------------------------------------------------------
+     5. RENDERING (public site)
+     ------------------------------------------------------------------------ */
+  let observer = null;
+  function observeReveals() {
+    const items = $$('.rv:not(.in)');
+    if (!('IntersectionObserver' in window)) { items.forEach(function (n) { n.classList.add('in'); }); return; }
+    if (!observer) {
+      observer = new IntersectionObserver(function (entries) {
+        entries.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); observer.unobserve(e.target); } });
+      }, { threshold: 0.12, rootMargin: '0px 0px -6% 0px' });
+    }
+    items.forEach(function (n) { observer.observe(n); });
+  }
+
+  function renderClues() {
+    const grid = $('#clueGrid'); grid.textContent = '';
+    const list = settings.clues.filter(function (c) { return c.visible; });
+    if (!list.length) { grid.append(el('p', { class: 'muted', text: 'No signals yet. Check back.' })); return; }
+    const seen = getSeen();
+    list.forEach(function (c, i) {
+      const card = el('button', { type: 'button', class: 'clue rv' + (c.locked ? ' locked' : '') });
+      card.style.setProperty('--i', i);
+      card.append(el('span', { class: 'clue-no', text: 'SIGNAL ' + pad(i + 1) }));
+      if (c.locked) {
+        // Locked: the clue text is deliberately never placed in the DOM.
+        card.setAttribute('aria-disabled', 'true');
+        card.append(
+          svgEl('<svg class="lock" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="1.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg>'),
+          el('span', { class: 'bars', 'aria-hidden': 'true' }, [
+            el('i', { style: 'width:' + (60 + (i * 17) % 35) + '%' }),
+            el('i', { style: 'width:' + (40 + (i * 29) % 45) + '%' }),
+            el('i', { style: 'width:' + (50 + (i * 13) % 40) + '%' })
+          ]),
+          el('span', { class: 'clue-state', text: 'Locked. Not yet.' })
+        );
+      } else {
+        const state = el('span', { class: 'clue-state', text: 'Tap to uncover' });
+        card.append(el('span', { class: 'clue-text', text: c.text }), state);
+        card.setAttribute('aria-expanded', 'false');
+        const setOpen = function (open) {
+          card.classList.toggle('open', open);
+          card.setAttribute('aria-expanded', String(open));
+          state.textContent = open ? 'Uncovered' : 'Tap to uncover';
+        };
+        if (seen.has(c.id)) setOpen(true);
+        card.addEventListener('click', function () {
+          const open = !card.classList.contains('open');
+          setOpen(open);
+          if (open) { markSeen(c.id); renderArchive(); }
+        });
+      }
+      grid.append(card);
+    });
+    observeReveals();
+  }
+
+  function renderArchive() {
+    const ol = $('#archiveList'); ol.textContent = '';
+    const list = settings.clues.filter(function (c) { return c.visible && !c.locked && c.text.trim(); });
+    const seen = getSeen();
+    if (!list.length) { ol.append(el('li', {}, [el('span'), el('span', { class: 'a-text', text: 'The archive is empty. For now.' })])); return; }
+    list.forEach(function (c, i) {
+      ol.append(el('li', {}, [
+        el('span', { class: 'a-no', text: 'No. ' + pad(i + 1, 3) }),
+        el('span', { class: 'a-text', text: c.text }),
+        el('span', { class: 'a-tag', text: seen.has(c.id) ? 'Uncovered' : 'Unread' })
+      ]));
+    });
+  }
+
+  function renderTimeline() {
+    const ol = $('#timelineList'); ol.textContent = '';
+    const total = settings.timeline.length;
+    const stage = isComplete() ? total : settings.activeStage;
+    settings.timeline.forEach(function (t, i) {
+      const n = i + 1;
+      const li = el('li', { class: n < stage ? 'done' : (n === stage ? 'active' : '') });
+      li.append(el('h3', { text: pad(n) + ' · ' + t.title }));
+      if (t.text) li.append(el('p', { text: t.text }));
+      ol.append(li);
+    });
+  }
+
+  // Plain-text paragraphs with safe auto-linking (http/https only, built with DOM APIs, never innerHTML)
+  function fillParagraphs(container, text) {
+    container.textContent = '';
+    String(text).split(/\n{2,}/).forEach(function (block) {
+      if (!block.trim()) return;
+      const p = el('p');
+      const re = /(https?:\/\/[^\s<]+)/g; let lastIdx = 0, m;
+      while ((m = re.exec(block))) {
+        if (m.index > lastIdx) p.append(block.slice(lastIdx, m.index));
+        p.append(el('a', { href: m[1], target: '_blank', rel: 'noopener noreferrer', text: m[1] }));
+        lastIdx = m.index + m[1].length;
+      }
+      if (lastIdx < block.length) p.append(block.slice(lastIdx));
+      container.append(p);
+    });
+  }
+
+  function renderReveal() {
+    const r = settings.reveal;
+    $('#revealHeading').textContent = r.heading;
+    $('#revealHeading').hidden = !r.heading;
+    $('#revealDesc').textContent = r.description;
+    $('#revealDesc').hidden = !r.description;
+    fillParagraphs($('#revealBody'), r.content);
+    $('#revealBody').hidden = !r.content.trim();
+  }
+
+  /* Rotating mysterious fragments */
+  let fragTimer = null;
+  function setupFragments() {
+    clearTimeout(fragTimer);
+    const node = $('#fragment'); const list = settings.fragments;
+    node.hidden = !(settings.cluesEnabled && list.length);
+    if (node.hidden) return;
+    let i = 0; node.textContent = list[0];
+    if (reduced || list.length < 2) return;
+    (function next() {
+      fragTimer = setTimeout(function () {
+        node.classList.add('out');
+        fragTimer = setTimeout(function () { i = (i + 1) % list.length; node.textContent = list[i]; node.classList.remove('out'); next(); }, 850);
+      }, 5200);
+    })();
+  }
+
+  function renderSite() {
+    applyTheme();
+    $('#heroLabel').textContent = settings.label;
+    $('#heroTitle').textContent = settings.headline;
+    $('#heroSub').textContent = settings.subtitle;
+    $('#dateLine').textContent = settings.dateDisplay;
+    $('#remember').textContent = settings.remember;
+    $('#footText').textContent = settings.footerText;
+    $('#footDate').textContent = settings.footerDate;
+    $('#maintMsg').textContent = settings.maintenanceMessage;
+    $$('[data-needs-clues]').forEach(function (n) { n.hidden = !settings.cluesEnabled; });
+    renderClues(); renderArchive(); renderTimeline(); setupFragments(); updateSoundUI();
+    lastComplete = null; tick();
+    observeReveals();
+  }
+
+  /* ------------------------------------------------------------------------
+     6. SOUND (OFF by default; needs an audio file configured by the owner)
+     ------------------------------------------------------------------------ */
+  let audio = null, soundOn = false, fadeT = null, audioSrc = '';
+  function fadeTo(v, cb) {
+    clearInterval(fadeT);
+    fadeT = setInterval(function () {
+      if (!audio) { clearInterval(fadeT); return; }
+      const diff = v - audio.volume;
+      if (Math.abs(diff) < 0.04) { audio.volume = v; clearInterval(fadeT); if (cb) cb(); }
+      else audio.volume = Math.max(0, Math.min(1, audio.volume + Math.sign(diff) * 0.03));
+    }, 60);
+  }
+  function hardStopAudio() {
+    clearInterval(fadeT);
+    if (audio) { try { audio.pause(); } catch (e) {} audio.removeAttribute('src'); audio.load(); }
+    audio = null; audioSrc = ''; soundOn = false;
+  }
+  function updateSoundUI() {
+    const b = $('#soundBtn');
+    const usable = settings.soundEnabled && !!settings.audioUrl;
+    if (!usable && soundOn) hardStopAudio();
+    if (audio && audioSrc !== settings.audioUrl) hardStopAudio();
+    b.hidden = !settings.soundEnabled;
+    b.disabled = !settings.audioUrl;
+    b.title = settings.audioUrl ? 'Toggle atmospheric sound' : 'Sound unavailable: no audio file configured';
+    b.setAttribute('aria-pressed', String(soundOn));
+  }
+  function toggleSound() {
+    if (!settings.audioUrl) { toast('No audio file is configured.'); return; }
+    if (soundOn) { soundOn = false; fadeTo(0, function () { if (audio) audio.pause(); }); updateSoundUI(); return; }
+    if (!audio) {
+      audio = new Audio(); audio.loop = true; audio.preload = 'auto'; audio.volume = 0;
+      audio.src = settings.audioUrl; audioSrc = settings.audioUrl;
+      audio.addEventListener('error', function () { toast('The audio file could not be loaded.'); hardStopAudio(); updateSoundUI(); });
+    }
+    const p = audio.play();
+    const ok = function () { soundOn = true; fadeTo(0.35); updateSoundUI(); };
+    if (p && p.then) p.then(ok).catch(function () { soundOn = false; toast('Audio could not be played.'); updateSoundUI(); }); else ok();
+  }
+  $('#soundBtn').addEventListener('click', toggleSound);
+
+  /* ------------------------------------------------------------------------
+     7. NAVIGATION, MENU, ROUTING
+     ------------------------------------------------------------------------ */
+  function closeMenu() {
+    document.body.classList.remove('menu-open');
+    $('#menuBtn').setAttribute('aria-expanded', 'false'); $('#menuBtn').setAttribute('aria-label', 'Open menu');
+  }
+  $('#menuBtn').addEventListener('click', function () {
+    const open = document.body.classList.toggle('menu-open');
+    this.setAttribute('aria-expanded', String(open)); this.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeMenu(); });
+  // Smooth in-page scrolling without touching location.hash (so preview/admin routes are not lost)
+  $$('[data-scroll]').forEach(function (a) {
+    a.addEventListener('click', function (e) {
+      e.preventDefault(); closeMenu();
+      const t = $(a.getAttribute('data-scroll'));
+      if (t) t.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+    });
+  });
+
+  function showView() {
+    const admin = mode === 'admin';
+    const maint = mode === 'public' && settings.maintenance;
+    $('#site').hidden = admin || maint;
+    $('#maint').hidden = !maint;
+    $('#previewBar').hidden = !(mode === 'preview' || mode === 'preview-reveal');
+    $('#previewLabel').textContent = mode === 'preview-reveal' ? 'Reveal preview' : 'Preview';
+    if (!admin) { $('#admin').hidden = true; $('#lockGate').hidden = true; }
+    closeMenu();
+  }
+
+  function route() {
+    const h = (location.hash || '').toLowerCase();
+    mode = h === '#admin' ? 'admin' : h === '#preview' ? 'preview' : h === '#preview-reveal' ? 'preview-reveal' : 'public';
+    showView();
+    if (mode === 'admin') enterAdmin(); else { lastComplete = null; tick(); if (mode === 'public') startTracking(); }
+    window.scrollTo(0, 0);
+  }
+  function go(hash) {
+    if (hash) { if (location.hash.toLowerCase() === hash) route(); else location.hash = hash; }
+    else {
+      // replaceState can throw on file:// or content:// pages; fall back to clearing the hash
+      try { history.replaceState(null, '', location.pathname + location.search); }
+      catch (e) { location.hash = ''; return; }
+      route();
+    }
+  }
+  window.addEventListener('hashchange', route);
+
+  /* ------------------------------------------------------------------------
+     8. ADMIN
+     NOTE: not secure. See the notice at the top of this file.
+     ------------------------------------------------------------------------ */
+  function enterAdmin() {
+    $('#site').hidden = true; $('#maint').hidden = true; $('#previewBar').hidden = true;
+    if (settings.lock && !adminUnlocked) {
+      $('#admin').hidden = true; $('#lockGate').hidden = false; $('#gateMsg').textContent = '';
+      $('#gatePass').value = ''; setTimeout(function () { try { $('#gatePass').focus(); } catch (e) {} }, 60);
+      return;
+    }
+    $('#lockGate').hidden = true; $('#admin').hidden = false;
+    draft = clone(settings); fillAdmin(); setStatus('No changes', '');
+    adminEntered();
+  }
+
+  $('#gateForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (hashPass($('#gatePass').value) === settings.lock) { adminUnlocked = true; enterAdmin(); }
+    else $('#gateMsg').textContent = 'Incorrect passcode.';
+  });
+
+  function setStatus(text, cls) { const s = $('#admStatus'); s.textContent = text; s.className = cls || ''; }
+  function dirty() { setStatus('Unsaved changes', 'dirty'); }
+
+  // Convert any ISO timestamp to an IST wall-clock string for <input type="datetime-local">
+  function toISTLocal(iso) {
+    const t = Date.parse(iso);
+    return isNaN(t) ? '' : new Date(t + IST_OFFSET_MS).toISOString().slice(0, 16);
+  }
+
+  // Populate the form from `draft`
+  function fillAdmin() {
+    const s = draft;
+    $('#fLabel').value = s.label; $('#fHeadline').value = s.headline; $('#fSubtitle').value = s.subtitle;
+    $('#fTarget').value = toISTLocal(s.target); $('#fDateDisplay').value = s.dateDisplay; $('#fRemember').value = s.remember;
+    $('#fFooter').value = s.footerText; $('#fFooterDate').value = s.footerDate;
+    $('#fAccent').value = s.accent;
+    const sel = $('#fTheme'); sel.textContent = '';
+    Object.keys(THEMES).forEach(function (k) { sel.append(el('option', { value: k, text: THEMES[k].name })); });
+    sel.value = s.theme;
+    $('#fCluesEnabled').checked = s.cluesEnabled; $('#fSoundEnabled').checked = s.soundEnabled; $('#fAudioUrl').value = s.audioUrl;
+    $('#fFragments').value = s.fragments.join('\n');
+    $('#fTimeline').value = s.timeline.map(function (t) { return t.title + ' | ' + t.text; }).join('\n');
+    $('#fStage').value = s.activeStage; $('#fStage').max = Math.max(1, s.timeline.length);
+    $('#fRevealEnabled').checked = s.reveal.enabled; $('#fRevealHeading').value = s.reveal.heading;
+    $('#fRevealDesc').value = s.reveal.description; $('#fRevealContent').value = s.reveal.content;
+    $('#fMaintenance').checked = s.maintenance; $('#fMaintMsg').value = s.maintenanceMessage;
+    $('#fSbUrl').value = s.sbUrl; $('#fSbKey').value = s.sbKey;
+    renderClueAdmin();
+  }
+
+  // Copy the form values into `draft`
+  function readAdmin() {
+    const s = draft;
+    s.label = $('#fLabel').value; s.headline = $('#fHeadline').value; s.subtitle = $('#fSubtitle').value;
+    const tv = $('#fTarget').value;
+    if (tv) { const iso = (tv.length === 16 ? tv + ':00' : tv) + '+05:30'; if (!isNaN(Date.parse(iso))) s.target = iso; }
+    s.dateDisplay = $('#fDateDisplay').value; s.remember = $('#fRemember').value;
+    s.footerText = $('#fFooter').value; s.footerDate = $('#fFooterDate').value;
+    s.accent = $('#fAccent').value; s.theme = $('#fTheme').value;
+    s.cluesEnabled = $('#fCluesEnabled').checked; s.soundEnabled = $('#fSoundEnabled').checked; s.audioUrl = $('#fAudioUrl').value.trim();
+    s.fragments = $('#fFragments').value.split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
+    s.timeline = $('#fTimeline').value.split('\n').map(function (line) {
+      const parts = line.split('|'); return { title: (parts.shift() || '').trim(), text: parts.join('|').trim() };
+    }).filter(function (t) { return t.title; });
+    s.activeStage = parseInt($('#fStage').value, 10) || 1;
+    s.reveal = {
+      enabled: $('#fRevealEnabled').checked, heading: $('#fRevealHeading').value,
+      description: $('#fRevealDesc').value, content: $('#fRevealContent').value
+    };
+    s.maintenance = $('#fMaintenance').checked; s.maintenanceMessage = $('#fMaintMsg').value;
+    s.sbUrl = $('#fSbUrl').value.trim(); s.sbKey = $('#fSbKey').value.trim();
+  }
+
+  function saveFromAdmin() {
+    readAdmin();
+    const wantsSb = !!(draft.sbUrl || draft.sbKey);
+    settings = sanitize(draft);
+    if (wantsSb && !(settings.sbUrl && settings.sbKey)) toast('The Supabase URL or key looks invalid, so it was not saved.');
+    draft = clone(settings);
+    const ok = persist();
+    renderSite(); fillAdmin(); loadAnalytics();
+    const t = new Date();
+    if (ok) setStatus('Saved ' + pad(t.getHours()) + ':' + pad(t.getMinutes()), 'ok');
+    else setStatus('Storage blocked: changes last only until you close this tab', 'bad');
+    return true;
+  }
+
+  /* Clue editor */
+  function checkbox(label, checked, onChange) {
+    const input = el('input', { type: 'checkbox' }); input.checked = checked;
+    input.addEventListener('change', function () { onChange(input.checked); dirty(); });
+    return el('label', { class: 'chk' }, [input, label]);
+  }
+  function renderClueAdmin() {
+    const box = $('#clueList'); box.textContent = '';
+    if (!draft.clues.length) box.append(el('p', { class: 'hint', style: 'margin-bottom:12px', text: 'No clues yet. Add the first one.' }));
+    draft.clues.forEach(function (c, i) {
+      const ta = el('textarea', { rows: '2', maxlength: '400', 'aria-label': 'Clue ' + (i + 1) + ' text' });
+      ta.value = c.text; ta.addEventListener('input', function () { c.text = ta.value; dirty(); });
+      const move = function (d) {
+        const j = i + d; if (j < 0 || j >= draft.clues.length) return;
+        const t = draft.clues[i]; draft.clues[i] = draft.clues[j]; draft.clues[j] = t; renderClueAdmin(); dirty();
+      };
+      box.append(el('div', { class: 'clue-row' }, [
+        el('div', { class: 'top-r' }, [
+          el('span', { class: 'idx', text: 'CLUE ' + pad(i + 1) }),
+          el('div', { class: 'btns' }, [
+            el('button', { class: 'btn small', type: 'button', 'aria-label': 'Move up', text: '↑', disabled: i === 0, onclick: function () { move(-1); } }),
+            el('button', { class: 'btn small', type: 'button', 'aria-label': 'Move down', text: '↓', disabled: i === draft.clues.length - 1, onclick: function () { move(1); } }),
+            el('button', { class: 'btn small danger', type: 'button', text: 'Delete', onclick: function () {
+              if (confirm('Delete this clue?')) { draft.clues.splice(i, 1); renderClueAdmin(); dirty(); }
+            } })
+          ])
+        ]),
+        ta,
+        el('div', { class: 'opts' }, [
+          checkbox('Locked', c.locked, function (v) { c.locked = v; }),
+          checkbox('Visible', c.visible, function (v) { c.visible = v; })
+        ])
+      ]));
+    });
+  }
+  $('#btnAddClue').addEventListener('click', function () {
+    draft.clues.push({ id: uid(), text: '', locked: false, visible: true });
+    renderClueAdmin(); dirty();
+    const rows = $$('#clueList textarea'); if (rows.length) rows[rows.length - 1].focus();
+  });
+
+  /* Tabs */
+  $$('.tabs button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      $$('.tabs button').forEach(function (x) { x.setAttribute('aria-selected', String(x === b)); });
+      $$('[data-pane]').forEach(function (p) { p.hidden = p.getAttribute('data-pane') !== b.getAttribute('data-tab'); });
+      if (b.getAttribute('data-tab') === 'stats') loadAnalytics();
+    });
+  });
+
+  /* Mark dirty on any plain field edit */
+  $$('#admin input, #admin textarea, #admin select').forEach(function (n) {
+    if (n.id === 'fExport' || n.id === 'fPass' || n.hasAttribute('data-nodirty')) return;
+    if (n.closest('#clueList')) return;
+    n.addEventListener('input', dirty); n.addEventListener('change', dirty);
+  });
+
+  $('#btnAccentReset').addEventListener('click', function () { $('#fAccent').value = DEFAULTS.accent; dirty(); });
+  $('#btnSave').addEventListener('click', saveFromAdmin);
+  $('#btnExit').addEventListener('click', function () { go(''); });
+  $('#btnPreview').addEventListener('click', function () { saveFromAdmin(); go('#preview'); });
+  $('#btnPreviewReveal').addEventListener('click', function () { saveFromAdmin(); go('#preview-reveal'); });
+
+  /* System tools */
+  $('#btnSetPass').addEventListener('click', function () {
+    const v = $('#fPass').value;
+    if (v.length < 4) { toast('Use at least 4 characters.'); return; }
+    settings.lock = draft.lock = hashPass(v); persist(); adminUnlocked = true; $('#fPass').value = '';
+    toast('Convenience passcode set (not real security).');
+  });
+  $('#btnClearPass').addEventListener('click', function () {
+    settings.lock = draft.lock = ''; persist(); toast('Passcode removed.');
+  });
+
+  function exportable() { const o = clone(settings); delete o.lock; return JSON.stringify(o, null, 2); }
+  $('#btnExport').addEventListener('click', function () { $('#fExport').value = exportable(); toast('Settings exported below.'); });
+  $('#btnCopy').addEventListener('click', function () {
+    const box = $('#fExport'); if (!box.value) box.value = exportable();
+    const fallback = function () { box.focus(); box.select(); try { document.execCommand('copy'); toast('Copied.'); } catch (e) { toast('Select the text and copy it manually.'); } };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(box.value).then(function () { toast('Copied.'); }, fallback); else fallback();
+  });
+  $('#btnDownload').addEventListener('click', function () {
+    const blob = new Blob([exportable()], { type: 'application/json' });
+    const a = el('a', { href: URL.createObjectURL(blob), download: 'the-unknown-settings.json' });
+    document.body.append(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  });
+  $('#btnImport').addEventListener('click', function () {
+    try {
+      const parsed = JSON.parse($('#fExport').value);
+      const lock = draft.lock; draft = sanitize(parsed); draft.lock = lock;
+      fillAdmin(); dirty(); toast('Imported. Press Save to apply.');
+    } catch (e) { toast('That is not valid settings JSON.'); }
+  });
+  $('#btnReset').addEventListener('click', function () {
+    if (!confirm('Reset ALL website settings in this browser to the file defaults?')) return;
+    store.del(STORE_KEY); store.del(SEEN_KEY);
+    settings = sanitize(BAKED_CONFIG || {}); draft = clone(settings); adminUnlocked = false;
+    renderSite(); fillAdmin(); setStatus('Settings reset', 'ok'); toast('Website settings reset.');
+  });
+
+  /* ------------------------------------------------------------------------
+     9. ANALYTICS (visit tracking + admin dashboard)
+     Every public visit is logged in this browser (localStorage). If a Supabase
+     project is connected, it is also sent there through two RPC functions, so the
+     owner can see ALL visitors. Only a 2-letter country code is kept, never an IP.
+     ------------------------------------------------------------------------ */
+  const VISITS_KEY = 'theunknown.visits.v1';       // this browser's own visit log
+  const VID_KEY = 'theunknown.vid.v1';             // anonymous random visitor id
+  const OWNER_KEY = 'theunknown.ignoreme.v1';      // '1' = do not count this browser
+  const OWNER_EMAIL_KEY = 'theunknown.owner.v1';   // remembered owner email (convenience)
+  const SESS_KEY = 'theunknown.sbsession.v1';      // sessionStorage: owner sign-in session
+  const LOCAL_CAP = 3000, ONLINE_MS = 45000;
+
+  /* ---- Supabase REST helpers ---- */
+  function sbBase() { return (settings.sbUrl && settings.sbKey) ? settings.sbUrl : ''; }
+  function sbHeaders(token) {
+    const h = { apikey: settings.sbKey, 'Content-Type': 'application/json' };
+    if (token) h.Authorization = 'Bearer ' + token;
+    else if (/^eyJ/.test(settings.sbKey)) h.Authorization = 'Bearer ' + settings.sbKey;
+    return h;
+  }
+  function sbRpc(name, args, keep) {
+    if (!sbBase()) return Promise.resolve();
+    return fetch(sbBase() + '/rest/v1/rpc/' + name, { method: 'POST', headers: sbHeaders(), body: JSON.stringify(args), keepalive: !!keep })
+      .catch(function () {});
+  }
+
+  /* ---- local visit log ---- */
+  function localRead() { try { const a = JSON.parse(store.get(VISITS_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+  function localWrite(a) { store.set(VISITS_KEY, JSON.stringify(a.slice(-LOCAL_CAP))); }
+
+  /* ---- country lookup (third-party, no IP is stored) ---- */
+  function fetchJSON(url, ms) {
+    const c = ('AbortController' in window) ? new AbortController() : null;
+    const t = setTimeout(function () { if (c) c.abort(); }, ms || 4000);
+    return fetch(url, { signal: c ? c.signal : undefined, cache: 'no-store' }).then(function (r) {
+      clearTimeout(t); if (!r.ok) throw new Error('http'); return r.json();
+    });
+  }
+  function lookupCountry() {
+    const ok = function (c) { c = String(c || '').toUpperCase(); return /^[A-Z]{2}$/.test(c) ? c : ''; };
+    return fetchJSON('https://get.geojs.io/v1/ip/country.json').then(function (j) { return ok(j.country) || Promise.reject(); })
+      .catch(function () { return fetchJSON('https://api.country.is').then(function (j) { return ok(j.country) || 'XX'; }); })
+      .catch(function () { return 'XX'; });
+  }
+
+  /* ---- tracker ---- */
+  const tr = { on: false, id: '', start: 0, mark: 0, active: 0, vis: true, sent: -1, rec: null };
+  function botLike() { return !!navigator.webdriver || /bot|crawl|spider|slurp|headless|lighthouse/i.test(navigator.userAgent || ''); }
+  function deviceType() {
+    const ua = navigator.userAgent || '';
+    if (/ipad|tablet/i.test(ua) || (/android/i.test(ua) && !/mobile/i.test(ua))) return 'tablet';
+    return /mobi|iphone|android/i.test(ua) ? 'mobile' : 'desktop';
+  }
+  function refHost() {
+    try {
+      if (!document.referrer) return 'direct';
+      const h = new URL(document.referrer).hostname.replace(/^www\./, '');
+      return (!h || h === location.hostname) ? 'direct' : h;
+    } catch (e) { return 'direct'; }
+  }
+  function accrue() { const n = Date.now(); if (tr.vis) tr.active += n - tr.mark; tr.mark = n; }
+  function activeSeconds() { return Math.min(86400, Math.round(tr.active / 1000)); }
+  function flush(final) {
+    if (!tr.on || !tr.rec) return;
+    accrue();
+    const d = activeSeconds();
+    if (d === tr.sent && !final) return;
+    tr.sent = d;
+    const a = localRead();
+    for (let i = a.length - 1; i >= 0; i--) { if (a[i].id === tr.id) { a[i].dur = d; a[i].seen = Date.now(); break; } }
+    localWrite(a);
+    sbRpc('track_ping', { p_id: tr.id, p_duration: d }, final);
+  }
+  function startTracking() {
+    if (tr.on || botLike() || store.get(OWNER_KEY) === '1') return;
+    tr.on = true; tr.id = uuid(); tr.start = Date.now(); tr.mark = tr.start; tr.vis = !document.hidden;
+    let vid = store.get(VID_KEY); const isNew = !vid;
+    if (!vid) { vid = uuid(); store.set(VID_KEY, vid); }
+    const dev = deviceType(), ref = refHost();
+    lookupCountry().then(function (cc) {
+      accrue();
+      tr.rec = { id: tr.id, vid: vid, ts: tr.start, seen: Date.now(), dur: activeSeconds(), cc: cc, dev: dev, ref: ref, nw: isNew };
+      const a = localRead(); a.push(tr.rec); localWrite(a);
+      sbRpc('track_visit', { p_id: tr.id, p_vid: vid, p_country: cc, p_device: dev, p_ref: ref, p_new: isNew });
+      setInterval(function () { if (tr.vis) flush(false); }, 15000);
+    });
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (!tr.on) return;
+    accrue(); tr.vis = !document.hidden; if (!tr.vis) flush(true);
+  });
+  window.addEventListener('pagehide', function () { if (tr.on) { accrue(); flush(true); } });
+
+  /* ---- owner sign-in (Supabase Auth, password grant; session kept in this tab only) ---- */
+  function sessRead() { try { return JSON.parse(sessionStorage.getItem(SESS_KEY) || 'null'); } catch (e) { return null; } }
+  function sessWrite(v) { try { if (v) sessionStorage.setItem(SESS_KEY, JSON.stringify(v)); else sessionStorage.removeItem(SESS_KEY); } catch (e) {} }
+  function sessFrom(j) { return { at: j.access_token, rt: j.refresh_token, exp: Date.now() + (j.expires_in || 3600) * 1000 }; }
+  function sbAuth(grant, body) {
+    return fetch(sbBase() + '/auth/v1/token?grant_type=' + grant, {
+      method: 'POST', headers: { apikey: settings.sbKey, 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok || !j.access_token) throw new Error(j.error_description || j.msg || j.message || 'Sign-in failed');
+        return j;
+      });
+    });
+  }
+  function sbToken() {
+    const s = sessRead();
+    if (!s) return Promise.reject(new Error('login'));
+    if (s.exp - 60000 > Date.now()) return Promise.resolve(s.at);
+    return sbAuth('refresh_token', { refresh_token: s.rt }).then(function (j) { const n = sessFrom(j); sessWrite(n); return n.at; })
+      .catch(function () { sessWrite(null); throw new Error('login'); });
+  }
+  function sbVisits() {
+    return sbToken().then(function (tok) {
+      const since = new Date(Date.now() - 366 * 86400000).toISOString(), PAGE = 1000, rows = [];
+      function page(n) {
+        const url = sbBase() + '/rest/v1/visits?select=id,vid,started_at,last_seen,duration,country,device,referrer,is_new' +
+          '&started_at=gte.' + encodeURIComponent(since) + '&order=started_at.desc&limit=' + PAGE + '&offset=' + (n * PAGE);
+        return fetch(url, { headers: sbHeaders(tok) }).then(function (r) {
+          if (r.status === 401 || r.status === 403) { sessWrite(null); throw new Error('login'); }
+          if (!r.ok) throw new Error('Database error ' + r.status + '. Did you run the SQL in Supabase?');
+          return r.json();
+        }).then(function (list) {
+          list.forEach(function (x) {
+            const ts = Date.parse(x.started_at);
+            rows.push({ id: x.id, vid: x.vid, ts: ts, seen: Date.parse(x.last_seen) || ts, dur: x.duration || 0, cc: x.country || 'XX', dev: x.device || '', ref: x.referrer || 'direct', nw: !!x.is_new });
+          });
+          if (list.length === PAGE && n < 29) return page(n + 1);
+        });
+      }
+      return page(0).then(function () { return rows; });
+    });
+  }
+
+  /* ---- formatting helpers ---- */
+  let regionNames = null; try { regionNames = new Intl.DisplayNames(['en'], { type: 'region' }); } catch (e) {}
+  function countryName(cc) { if (!cc || cc === 'XX') return 'Unknown'; try { return (regionNames && regionNames.of(cc)) || cc; } catch (e) { return cc; } }
+  const fmtN = function (n) { return Number(n).toLocaleString(); };
+  function fmtDur(s) {
+    s = Math.round(s || 0);
+    if (s < 60) return s + 's';
+    if (s < 3600) return Math.floor(s / 60) + 'm ' + pad(s % 60) + 's';
+    return Math.floor(s / 3600) + 'h ' + pad(Math.floor((s % 3600) / 60)) + 'm';
+  }
+  function ago(ts) {
+    const s = Math.max(0, Math.round((Date.now() - ts) / 1000));
+    if (s < 60) return 'just now';
+    if (s < 3600) return Math.floor(s / 60) + ' min ago';
+    if (s < 86400) return Math.floor(s / 3600) + ' h ago';
+    return Math.floor(s / 86400) + ' d ago';
+  }
+  function startOfDay(t) { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); }
+  function summarize(list) {
+    const set = new Set(); let sum = 0;
+    list.forEach(function (r) { set.add(r.vid); sum += r.dur || 0; });
+    return { v: list.length, u: set.size, avg: list.length ? sum / list.length : 0 };
+  }
+  function since(rows, t) { return rows.filter(function (r) { return r.ts >= t; }); }
+  function groupBy(rows, key) { const o = {}; rows.forEach(function (r) { const k = r[key] || 'unknown'; (o[k] = o[k] || []).push(r); }); return o; }
+
+  /* ---- dashboard ---- */
+  const an = { rows: [], gran: 'hour', sample: false, sampleRows: null, busy: false };
+
+  function setBadge(text, cls) { $('#anBadge').className = 'badge ' + (cls || ''); $('#anBadgeText').textContent = text; }
+
+  function sampleData() {
+    if (an.sampleRows) return an.sampleRows;
+    const C = ['IN', 'IN', 'IN', 'IN', 'IN', 'US', 'US', 'GB', 'AE', 'CA', 'AU', 'DE', 'SG', 'PK', 'BD', 'NP'];
+    const R = ['direct', 'direct', 'instagram.com', 'whatsapp.com', 't.co', 'google.com'];
+    const people = []; for (let i = 0; i < 240; i++) people.push(uuid());
+    const now = Date.now(), out = [];
+    for (let i = 0; i < 700; i++) {
+      const ts = now - Math.pow(Math.random(), 2.2) * 40 * 86400000;
+      const dur = Math.random() < 0.25 ? Math.floor(Math.random() * 8) : Math.floor(Math.random() * Math.random() * 600);
+      out.push({ id: 's' + i, vid: people[Math.floor(Math.random() * people.length)], ts: ts, seen: ts + dur * 1000, dur: dur,
+        cc: C[Math.floor(Math.random() * C.length)], dev: Math.random() < 0.78 ? 'mobile' : (Math.random() < 0.8 ? 'desktop' : 'tablet'),
+        ref: R[Math.floor(Math.random() * R.length)], nw: Math.random() < 0.6 });
+    }
+    out.sort(function (a, b) { return b.ts - a.ts; });
+    for (let i = 0; i < 3; i++) { out[i].ts = now - 20000; out[i].seen = now - 4000; }
+    an.sampleRows = out; return out;
+  }
+
+  function loadAnalytics() {
+    if (mode !== 'admin') return;
+    const pane = $('[data-pane="stats"]'); if (!pane || pane.hidden) return;
+    $('#anLogin').hidden = true;
+    if (an.sample) { an.rows = sampleData(); paint(); return; }
+    if (!sbBase()) { an.rows = localRead(); paint(); return; }
+    if (an.busy) return;
+    an.busy = true; setBadge('Loading…', '');
+    sbVisits().then(function (rows) { an.busy = false; an.rows = rows; paint(); }, function (e) {
+      an.busy = false;
+      $('#anBody').hidden = true;
+      if (e.message === 'login') {
+        $('#anLogin').hidden = false; setBadge('Sign-in required', ''); $('#anNote').textContent = 'Sign in with the owner account to view live analytics.';
+      } else {
+        setBadge('Connection problem', 'bad');
+        $('#anNote').textContent = (e.message === 'Failed to fetch') ? 'Could not reach Supabase. Check the project URL, the key and your internet connection.' : e.message;
+      }
+    });
+  }
+
+  function barRows(box, items, subFn) {
+    box.textContent = '';
+    if (!items.length) { box.append(el('p', { class: 'hint', text: 'No data yet.' })); return; }
+    const max = Math.max.apply(null, items.map(function (i) { return i.v; })) || 1;
+    items.forEach(function (it) {
+      const nm = el('div', { class: 'nm' });
+      if (it.code) nm.append(el('em', { text: it.code }));
+      nm.append(el('span', { text: it.name }));
+      const fill = el('i'); fill.style.width = (it.v ? Math.max(2, Math.round(it.v / max * 100)) : 0) + '%';
+      const val = el('div', { class: 'val' }); val.append(el('b', { text: fmtN(it.v) }));
+      const sub = subFn ? subFn(it) : ''; if (sub) val.append(el('small', { text: sub }));
+      box.append(el('div', { class: 'bar-row' }, [nm, el('div', { class: 'track' }, [fill]), val]));
+    });
+  }
+
+  function buckets(g) {
+    const out = [], n = new Date(), Y = n.getFullYear(), M = n.getMonth(), D = n.getDate(), H = n.getHours();
+    if (g === 'hour') {
+      out.every = 3;
+      for (let i = 23; i >= 0; i--) {
+        const s = new Date(Y, M, D, H - i), e = new Date(Y, M, D, H - i + 1);
+        out.push({ s: s.getTime(), e: e.getTime(), label: pad(s.getHours()), full: s.toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric' }) });
+      }
+    } else if (g === 'day') {
+      out.every = 5;
+      for (let i = 29; i >= 0; i--) {
+        const s = new Date(Y, M, D - i), e = new Date(Y, M, D - i + 1);
+        out.push({ s: s.getTime(), e: e.getTime(), label: String(s.getDate()), full: s.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) });
+      }
+    } else {
+      out.every = 1;
+      for (let i = 11; i >= 0; i--) {
+        const s = new Date(Y, M - i, 1), e = new Date(Y, M - i + 1, 1);
+        out.push({ s: s.getTime(), e: e.getTime(), label: s.toLocaleDateString([], { month: 'short' }), full: s.toLocaleDateString([], { month: 'long', year: 'numeric' }) });
+      }
+    }
+    return out;
+  }
+
+  function paintChart() {
+    const bs = buckets(an.gran), chart = $('#anChart'), axis = $('#anAxis'), note = $('#anChartNote');
+    chart.textContent = ''; axis.textContent = '';
+    bs.forEach(function (b) {
+      const set = new Set(); let v = 0;
+      an.rows.forEach(function (r) { if (r.ts >= b.s && r.ts < b.e) { v++; set.add(r.vid); } });
+      b.v = v; b.u = set.size;
+    });
+    const max = Math.max.apply(null, bs.map(function (b) { return b.v; })) || 1;
+    const total = bs.reduce(function (a, b) { return a + b.v; }, 0);
+    const def = 'Total in this view: ' + fmtN(total) + ' visits. Tap a bar for details.';
+    note.textContent = def;
+    chart.onmouseleave = function () { note.textContent = def; };
+    bs.forEach(function (b, i) {
+      const bar = el('i', { class: 'bar' + (b.v ? '' : ' zero') });
+      bar.style.height = b.v ? Math.max(3, Math.round(b.v / max * 100)) + '%' : '2px';
+      const col = el('div', { class: 'col', tabindex: '0', role: 'img', 'aria-label': b.full + ': ' + b.v + ' visits' }, [bar]);
+      const show = function () { note.textContent = b.full + ': ' + fmtN(b.v) + ' visits, ' + fmtN(b.u) + ' unique'; };
+      col.addEventListener('mouseenter', show); col.addEventListener('click', show); col.addEventListener('focus', show);
+      chart.append(col);
+      axis.append(el('span', { text: ((bs.length - 1 - i) % bs.every === 0) ? b.label : '' }));
+    });
+  }
+
+  function paint() {
+    const rows = an.rows, now = Date.now(), live = !!sbBase() && !an.sample;
+    $('#anBody').hidden = false; $('#anLogin').hidden = true;
+    if (an.sample) { setBadge('Sample data', 'sample'); $('#anNote').textContent = 'Preview only. These numbers are made up so you can see how the dashboard looks. Press Hide sample to switch back.'; }
+    else if (live) { setBadge('Live · all visitors', 'live'); $('#anNote').textContent = rows.length ? 'Counting every visitor on every device. Refreshes every 30 seconds.' : 'Connected, but no visits yet. If visitors have already opened the site, check that the deployed file contains your Supabase URL and key, and that the owner email in the SQL matches the account you signed in with.'; }
+    else { setBadge('This browser only', ''); $('#anNote').textContent = 'Live analytics are not connected, so only visits recorded in this browser appear here (your own visits are excluded by default). Open "Connect live analytics" below to count all visitors worldwide, or press Sample data to preview the dashboard.'; }
+
+    // KPI cards
+    const all = summarize(rows), today = summarize(since(rows, startOfDay(now)));
+    const online = rows.filter(function (r) { return now - r.seen < ONLINE_MS; }).length;
+    const k = $('#anKpis'); k.textContent = '';
+    [['Online now', fmtN(online), online > 0], ['Visits today', fmtN(today.v)], ['Total visits', fmtN(all.v)], ['Unique visitors', fmtN(all.u)], ['Avg time on site', fmtDur(all.avg)]]
+      .forEach(function (c) { k.append(el('div', { class: 'kpi' + (c[2] ? ' hot' : '') }, [el('b', { text: c[1] }), el('span', { text: c[0] })])); });
+
+    paintChart();
+
+    // Totals by period
+    const d = new Date(), P = [
+      ['Last hour', now - 3600000], ['Today', startOfDay(now)], ['Last 24 hours', now - 86400000], ['Last 7 days', now - 7 * 86400000],
+      ['Last 30 days', now - 30 * 86400000], ['This month', new Date(d.getFullYear(), d.getMonth(), 1).getTime()],
+      ['Last 12 months', now - 365 * 86400000], ['All recorded', 0]
+    ];
+    const t = $('#anPeriods'); t.textContent = '';
+    t.append(el('thead', {}, [el('tr', {}, ['Period', 'Visits', 'Unique', 'Avg time'].map(function (h) { return el('th', { text: h }); }))]));
+    const tb = el('tbody');
+    P.forEach(function (p) {
+      const s = summarize(since(rows, p[1]));
+      tb.append(el('tr', {}, [el('td', { text: p[0] }), el('td', { text: fmtN(s.v) }), el('td', { text: fmtN(s.u) }), el('td', { text: fmtDur(s.avg) })]));
+    });
+    t.append(tb);
+
+    // Countries
+    const byC = groupBy(rows, 'cc');
+    const cItems = Object.keys(byC).map(function (c) {
+      const s = summarize(byC[c]);
+      return { code: c === 'XX' ? '--' : c, name: countryName(c), v: s.v, u: s.u, avg: s.avg };
+    }).sort(function (a, b) { return b.v - a.v; }).slice(0, 40);
+    barRows($('#anCountries'), cItems, function (it) { return fmtN(it.u) + ' people · ' + Math.round(it.v / (rows.length || 1) * 100) + '% · avg ' + fmtDur(it.avg); });
+
+    // Time spent distribution
+    const B = [['Under 10 seconds', 0, 10], ['10 – 30 seconds', 10, 30], ['30 seconds – 1 minute', 30, 60], ['1 – 3 minutes', 60, 180], ['3 – 10 minutes', 180, 600], ['Over 10 minutes', 600, 1e9]];
+    barRows($('#anDur'), B.map(function (b) { return { name: b[0], v: rows.filter(function (r) { return (r.dur || 0) >= b[1] && (r.dur || 0) < b[2]; }).length }; }),
+      function (it) { return Math.round(it.v / (rows.length || 1) * 100) + '%'; });
+
+    // Devices and sources
+    const grp = function (key, limit) {
+      const g = groupBy(rows, key);
+      return Object.keys(g).map(function (x) { return { name: x.charAt(0).toUpperCase() + x.slice(1), v: g[x].length }; }).sort(function (a, b) { return b.v - a.v; }).slice(0, limit);
+    };
+    const pct = function (it) { return Math.round(it.v / (rows.length || 1) * 100) + '%'; };
+    barRows($('#anDevices'), grp('dev', 5), pct);
+    barRows($('#anSources'), grp('ref', 6), pct);
+
+    // Latest visits
+    const rec = $('#anRecent'); rec.textContent = '';
+    if (!rows.length) rec.append(el('li', {}, [el('span'), el('span', { text: 'No visits recorded yet.' })]));
+    rows.slice().sort(function (a, b) { return b.ts - a.ts; }).slice(0, 25).forEach(function (r) {
+      rec.append(el('li', {}, [el('span', { class: 'when', text: ago(r.ts) }), el('span', { text: countryName(r.cc) + (r.dev ? ' · ' + r.dev : '') }), el('span', { class: 'dur', text: fmtDur(r.dur) })]));
+    });
+  }
+
+  /* ---- setup helpers and event wiring ---- */
+  function sqlText(email) {
+    const e = (email || 'YOUR_EMAIL_HERE').replace(/'/g, "''");
+    return `-- THE UNKNOWN analytics. Run once in Supabase > SQL Editor.
+create table if not exists public.visits (
+  id uuid primary key,
+  vid text not null,
+  started_at timestamptz not null default now(),
+  last_seen timestamptz not null default now(),
+  duration integer not null default 0,
+  country text,
+  device text,
+  referrer text,
+  is_new boolean not null default false
+);
+create index if not exists visits_started_idx on public.visits (started_at desc);
+alter table public.visits enable row level security;
+
+-- Only your owner account can read the data.
+drop policy if exists "owner reads visits" on public.visits;
+create policy "owner reads visits" on public.visits
+  for select to authenticated
+  using ((auth.jwt() ->> 'email') = '${e}');
+
+-- Visitors can only call these two functions (they cannot read or edit the table).
+create or replace function public.track_visit(p_id uuid, p_vid text, p_country text, p_device text, p_ref text, p_new boolean)
+returns void language sql security definer set search_path = public as $$
+  insert into public.visits (id, vid, country, device, referrer, is_new)
+  values (p_id, left(p_vid, 64), left(upper(coalesce(p_country, 'XX')), 2), left(coalesce(p_device, ''), 10), left(coalesce(p_ref, ''), 100), coalesce(p_new, false))
+  on conflict (id) do nothing;
+$$;
+
+create or replace function public.track_ping(p_id uuid, p_duration integer)
+returns void language sql security definer set search_path = public as $$
+  update public.visits
+     set duration = least(greatest(duration, coalesce(p_duration, 0)), 86400),
+         last_seen = now()
+   where id = p_id;
+$$;
+
+revoke all on function public.track_visit(uuid, text, text, text, text, boolean) from public;
+revoke all on function public.track_ping(uuid, integer) from public;
+grant execute on function public.track_visit(uuid, text, text, text, text, boolean) to anon, authenticated;
+grant execute on function public.track_ping(uuid, integer) to anon, authenticated;
+`;
+  }
+
+  function adminEntered() {
+    if (store.get(OWNER_KEY) === null) store.set(OWNER_KEY, '1'); // the owner's own visits are not counted by default
+    $('#anIgnoreMe').checked = store.get(OWNER_KEY) === '1';
+    const em = store.get(OWNER_EMAIL_KEY) || '';
+    $('#anOwner').value = em; $('#anSql').value = sqlText(em);
+    if (!$('#anEmail').value) $('#anEmail').value = em;
+    $('#storeWarn').hidden = store.ok;
+    $('#anSetup').open = !sbBase();
+    loadAnalytics();
+  }
+
+  $('#btnAnRefresh').addEventListener('click', function () { an.busy = false; loadAnalytics(); });
+  $('#btnAnSample').addEventListener('click', function () { an.sample = !an.sample; this.textContent = an.sample ? 'Hide sample' : 'Sample data'; loadAnalytics(); });
+  $$('#anSeg button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      an.gran = b.getAttribute('data-g');
+      $$('#anSeg button').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+      paintChart();
+    });
+  });
+  $('#btnAnLogin').addEventListener('click', function () {
+    const msg = $('#anLoginMsg'), em = $('#anEmail').value.trim(), pw = $('#anPass').value;
+    if (!sbBase()) { msg.textContent = 'Save your Supabase URL and key first.'; return; }
+    if (!em || !pw) { msg.textContent = 'Enter your email and password.'; return; }
+    msg.textContent = 'Signing in…';
+    sbAuth('password', { email: em, password: pw }).then(function (j) {
+      sessWrite(sessFrom(j)); store.set(OWNER_EMAIL_KEY, em); $('#anOwner').value = em; $('#anSql').value = sqlText(em); $('#anPass').value = ''; msg.textContent = ''; an.busy = false; loadAnalytics();
+    }, function (e) { msg.textContent = (e.message === 'Failed to fetch') ? 'Could not reach Supabase. Check the URL and your internet.' : e.message; });
+  });
+  $('#anOwner').addEventListener('input', function () { const v = this.value.trim(); store.set(OWNER_EMAIL_KEY, v); $('#anSql').value = sqlText(v); });
+  $('#btnCopySql').addEventListener('click', function () {
+    const box = $('#anSql');
+    const fallback = function () { box.focus(); box.select(); try { document.execCommand('copy'); toast('SQL copied.'); } catch (e) { toast('Select the text and copy it manually.'); } };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(box.value).then(function () { toast('SQL copied.'); }, fallback); else fallback();
+  });
+  $('#anIgnoreMe').addEventListener('change', function () { store.set(OWNER_KEY, this.checked ? '1' : '0'); toast(this.checked ? 'This browser will not be counted.' : 'This browser will be counted.'); });
+  $('#btnAnClearLocal').addEventListener('click', function () {
+    if (!confirm('Delete the visit log stored in this browser?')) return;
+    store.del(VISITS_KEY); an.busy = false; loadAnalytics(); toast('Local analytics cleared.');
+  });
+  setInterval(function () {
+    if (mode === 'admin' && !document.hidden && sbBase() && !an.sample && $('[data-pane="stats"]') && !$('[data-pane="stats"]').hidden && $('#anLogin').hidden) loadAnalytics();
+  }, 30000);
+
+  /* ------------------------------------------------------------------------
+     10. BOOT
+     ------------------------------------------------------------------------ */
+  renderSite();
+  route();
+
+  let loaded = false;
+  function finishLoad() {
+    if (loaded) return; loaded = true;
+    $('#loader').classList.add('hide');
+    document.body.classList.add('ready');
+    setTimeout(function () { const l = $('#loader'); if (l) l.remove(); }, 1200);
+  }
+  const delay = reduced ? 0 : 1400;
+  if (document.readyState === 'complete') setTimeout(finishLoad, delay);
+  else window.addEventListener('load', function () { setTimeout(finishLoad, delay); });
+  setTimeout(finishLoad, 4500); // failsafe
+})();
+</script>
+</body>
+</html>
